@@ -583,7 +583,7 @@ private struct RootView: View {
         if let status = model.status {
           ReadOnlyProtectionRow(
             statement: "**App Notarization** requires Apple-scanned approval for normal launch without extra friction.",
-            badges: ["Recommended On", "Follows Gatekeeper"],
+            badges: ["Follows Gatekeeper"],
             detail: status.notarization.restriction,
             statusLabel: status.notarization.statusLabel,
             enabled: status.notarization.enabled

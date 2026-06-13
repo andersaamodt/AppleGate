@@ -259,7 +259,7 @@ status_json() {
   printf '"download_quarantine":{"desired":%s,"enabled":%s,"recommended_on":false,"mutable":true},' \
     "$( [ "$quarantine_desired" = 1 ] && printf true || printf false )" \
     "$( [ "$quarantine_now" = 1 ] && printf true || printf false )"
-  printf '"notarization":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"Follows Gatekeeper and launch checks","status_label":%s},' \
+  printf '"notarization":{"enabled":%s,"recommended_on":false,"mutable":false,"restriction":"Follows Gatekeeper and launch checks","status_label":%s},' \
     "$( [ "$gatekeeper_now" = 1 ] && printf true || printf false )" \
     "$(json_string "$( [ "$gatekeeper_now" = 1 ] && printf 'On' || printf 'Off' )")"
   printf '"xprotect":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"No supported off switch from normal macOS","status_label":%s},' \
