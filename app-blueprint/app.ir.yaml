@@ -11,10 +11,10 @@
       "name": "mainWindow",
       "type": "Window",
       "title": "AppleGate",
-      "width": 118,
-      "minWidth": 104,
-      "height": 104,
-      "minHeight": 84
+      "width": 860,
+      "minWidth": 860,
+      "height": 980,
+      "minHeight": 520
     }
   },
   "extensions": []
