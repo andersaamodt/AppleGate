@@ -1,22 +1,27 @@
 # AppleGate
 
-AppleGate is a macOS-native preferences app for turning off Apple's execution gatekeeping and keeping those choices from silently reverting later.
+AppleGate does one thing: it gives you a simple macOS preferences window where you can permanently disable macOS's authoritarian gatekeeper features.
 
-## What it does
+I made AppleGate because I hate macOS's authoritarian gatekeeping features, which block running applications from developers not authorized by Apple; and lie and gaslight the user by saying apps are corrupt and should be moved to the Trash when they are merely not signed by an Apple-authorized developer. I disabled Apple's Gatekeeper, but it kept turning back on automatically and silently, maybe during system updates. So I made AppleGate: a gatekeeper on the gatekeepers.
 
-- Lists the main macOS execution gatekeeping controls that Apple exposes or enforces.
-- Lets you immediately disable the controls that can be disabled from normal macOS.
-- Marks protections that are recommended to leave enabled.
-- Explains which protections cannot be disabled from a normal running macOS system.
-- Installs a launchd guardian so your chosen settings are re-applied after boot and after macOS changes them.
-- Writes the root System Policy preference that backs the System Settings "Allow applications from" control, so it does not have to rely on that GUI step alone.
+## What AppleGate does
 
-## Project shape
+- Shows the main macOS execution gatekeeping features in one straightforward window.
+- Detects the real current state of each item so the checkboxes match reality.
+- Lets you disable the protections that macOS still allows a normal system to disable.
+- Marks the protections we recommend leaving on.
+- Warns you before disabling a protection, including the real downside and the minimal or nonexistent benefit.
+- Lists protections that cannot be disabled from a normal running macOS installation.
+- Re-applies your chosen settings automatically if macOS silently turns them back on later.
+- Handles the usual Gatekeeper "Allow applications from: Anywhere" step without making you dig through System Settings by hand when macOS allows that path.
 
-- `templates/macos/App.swift.template` is the source of truth for the native app.
-- `scripts/applegate-backend.sh` reports current state and manages local desired state.
-- `scripts/applegate-guardian.sh` installs and runs the privileged launchd guardian.
-- `scripts/render-native-desktop.sh` regenerates the Swift package under `generated/macos`.
+## What this is not
+
+- It is not a general Mac utility suite.
+- It is not a malware scanner.
+- It is not a developer tool for people who want to think about Apple's security model all day.
+
+It is a small finished app for people who want Apple to stop deciding what software they are allowed to run.
 
 ## Build
 
@@ -25,4 +30,4 @@ sh scripts/render-native-desktop.sh
 sh tools/release/build-macos-app.sh
 ```
 
-The app is macOS-only by design.
+AppleGate is macOS-only by design.
