@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wizardry.app/schemas/native-desktop-ir-v1.json",
+  "title": "Wizardry Native Desktop IR v1",
+  "$comment": "Emission material: repo-internal Wizardry use follows OWL 3.1; generated blank projects may use this file under AGPL-3.0-or-later with the Wizardry Addendum.",
+  "type": "object",
+  "required": ["version", "format", "app", "extensions"],
+  "properties": {
+    "version": {
+      "const": "native-desktop-ir/v1"
+    },
+    "format": {
+      "const": "yaml-1.2-json-compatible"
+    },
+    "app": {
+      "type": "object",
+      "required": ["id", "name", "targets", "window"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "enum": ["macos", "linux"]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "window": {
+          "$ref": "#/$defs/node"
+        }
+      },
+      "additionalProperties": true
+    },
+    "extensions": {
+      "type": "array"
+    }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "enum": [
+            "Window",
+            "MenuBar",
+            "Menu",
+            "MenuItem",
+            "Toolbar",
+            "Sidebar",
+            "Content",
+            "Section",
+            "Stack",
+            "Split",
+            "SplitPane",
+            "Tabs",
+            "List",
+            "TreeList",
+            "TreeNode",
+            "Detail",
+            "DetailDrawer",
+            "Form",
+            "Group",
+            "Text",
+            "Label",
+            "StatusPill",
+            "Button",
+            "ActionMenu",
+            "Input",
+            "Toggle",
+            "ToggleGroup",
+            "Select",
+            "Image",
+            "Spacer",
+            "Modal",
+            "ProgressModal",
+            "StatusBar"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        },
+        "child": {
+          "$ref": "#/$defs/node"
+        },
+        "platformOverrides": {
+          "type": "object"
+        },
+        "stateKey": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "binding": {
+          "type": "object"
+        },
+        "tokens": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

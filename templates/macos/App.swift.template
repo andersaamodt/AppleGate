@@ -1,0 +1,596 @@
+// Generated from templates/macos/App.swift.template. Regenerate with scripts/render-native-desktop.sh.
+import AppKit
+import Darwin
+import Foundation
+import SwiftUI
+
+private let fallbackProjectDir = "__PROJECT_DIR__"
+private let appDisplayName = "__APP_NAME__"
+
+enum ProtectionKey: String, CaseIterable {
+  case gatekeeperAssessments = "gatekeeper_assessments"
+  case downloadQuarantine = "download_quarantine"
+}
+
+struct GuardianStatus: Decodable {
+  var installed: Bool
+  var loaded: Bool
+}
+
+struct MutableProtectionStatus: Decodable {
+  var desired: Bool
+  var enabled: Bool
+  var recommendedOn: Bool
+  var mutable: Bool
+
+  enum CodingKeys: String, CodingKey {
+    case desired
+    case enabled
+    case recommendedOn = "recommended_on"
+    case mutable
+  }
+}
+
+struct ReadOnlyProtectionStatus: Decodable {
+  var enabled: Bool
+  var recommendedOn: Bool
+  var mutable: Bool
+  var restriction: String
+
+  enum CodingKeys: String, CodingKey {
+    case enabled
+    case recommendedOn = "recommended_on"
+    case mutable
+    case restriction
+  }
+}
+
+struct BackendStatus: Decodable {
+  var success: Bool
+  var appHome: String
+  var desiredFile: String
+  var guardian: GuardianStatus
+  var gatekeeperAssessments: MutableProtectionStatus
+  var downloadQuarantine: MutableProtectionStatus
+  var kernelExtensionUserConsent: ReadOnlyProtectionStatus
+  var xprotectAndRevocation: ReadOnlyProtectionStatus
+
+  enum CodingKeys: String, CodingKey {
+    case success
+    case appHome = "app_home"
+    case desiredFile = "desired_file"
+    case guardian
+    case gatekeeperAssessments = "gatekeeper_assessments"
+    case downloadQuarantine = "download_quarantine"
+    case kernelExtensionUserConsent = "kernel_extension_user_consent"
+    case xprotectAndRevocation = "xprotect_and_revocation"
+  }
+}
+
+struct PendingConfirmation: Identifiable {
+  var id: String { key.rawValue }
+  var key: ProtectionKey
+  var enabled: Bool
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+  @Published var status: BackendStatus?
+  @Published var isLoading = false
+  @Published var isBusy = false
+  @Published var message = ""
+  @Published var errorMessage = ""
+  @Published var pendingConfirmation: PendingConfirmation?
+  @Published var toggleOverrides: [ProtectionKey: Bool] = [:]
+
+  func loadStatus() async {
+    isLoading = true
+    defer { isLoading = false }
+    do {
+      let data = try runBundledScript(named: "applegate-backend", args: ["status-json"])
+      let decoded = try JSONDecoder().decode(BackendStatus.self, from: data)
+      status = decoded
+      toggleOverrides = [:]
+      errorMessage = ""
+    } catch {
+      errorMessage = error.localizedDescription
+    }
+  }
+
+  func displayedEnabled(_ key: ProtectionKey) -> Bool {
+    if let override = toggleOverrides[key] {
+      return override
+    }
+    guard let status else { return true }
+    switch key {
+    case .gatekeeperAssessments:
+      return status.gatekeeperAssessments.enabled
+    case .downloadQuarantine:
+      return status.downloadQuarantine.enabled
+    }
+  }
+
+  func desiredEnabled(_ key: ProtectionKey) -> Bool {
+    guard let status else { return true }
+    switch key {
+    case .gatekeeperAssessments:
+      return status.gatekeeperAssessments.desired
+    case .downloadQuarantine:
+      return status.downloadQuarantine.desired
+    }
+  }
+
+  func recommendedOn(_ key: ProtectionKey) -> Bool {
+    guard let status else { return true }
+    switch key {
+    case .gatekeeperAssessments:
+      return status.gatekeeperAssessments.recommendedOn
+    case .downloadQuarantine:
+      return status.downloadQuarantine.recommendedOn
+    }
+  }
+
+  func handleToggle(_ key: ProtectionKey, enabled: Bool) {
+    if enabled == displayedEnabled(key) {
+      return
+    }
+    if !enabled && recommendedOn(key) {
+      pendingConfirmation = PendingConfirmation(key: key, enabled: enabled)
+      return
+    }
+    Task {
+      await applyToggle(key, enabled: enabled)
+    }
+  }
+
+  func confirmPendingToggle() {
+    guard let pendingConfirmation else { return }
+    self.pendingConfirmation = nil
+    Task {
+      await applyToggle(pendingConfirmation.key, enabled: pendingConfirmation.enabled)
+    }
+  }
+
+  func installGuardian() {
+    Task {
+      await ensureGuardianInstalled(applyNow: true)
+      await loadStatus()
+    }
+  }
+
+  func revealStateFolder() {
+    guard let status else { return }
+    NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: status.appHome)
+  }
+
+  func revealDesiredStateFile() {
+    guard let status else { return }
+    NSWorkspace.shared.selectFile(status.desiredFile, inFileViewerRootedAtPath: status.appHome)
+  }
+
+  private func applyToggle(_ key: ProtectionKey, enabled: Bool) async {
+    guard status != nil else { return }
+    isBusy = true
+    toggleOverrides[key] = enabled
+    defer { isBusy = false }
+    do {
+      _ = try runBundledScript(named: "applegate-backend", args: ["set-desired", key.rawValue, enabled ? "true" : "false"])
+      if key == .downloadQuarantine {
+        _ = try runBundledScript(named: "applegate-backend", args: ["apply-local", key.rawValue, enabled ? "true" : "false"])
+      }
+      if key == .gatekeeperAssessments {
+        try runPrivilegedGuardian(applyNow: true)
+      } else if status?.guardian.installed == false {
+        try runPrivilegedGuardian(applyNow: true)
+      }
+      message = successMessage(for: key, enabled: enabled)
+      errorMessage = ""
+      await loadStatus()
+    } catch {
+      toggleOverrides[key] = nil
+      errorMessage = error.localizedDescription
+    }
+  }
+
+  private func ensureGuardianInstalled(applyNow: Bool) async {
+    isBusy = true
+    defer { isBusy = false }
+    do {
+      try runPrivilegedGuardian(applyNow: applyNow)
+      message = "Installed the AppleGate guardian."
+      errorMessage = ""
+    } catch {
+      errorMessage = error.localizedDescription
+    }
+  }
+
+  private func successMessage(for key: ProtectionKey, enabled: Bool) -> String {
+    switch key {
+    case .gatekeeperAssessments:
+      return enabled ? "Re-enabled Gatekeeper assessments." : "Disabled Gatekeeper assessments and armed the guardian."
+    case .downloadQuarantine:
+      return enabled ? "Re-enabled download quarantine tagging." : "Disabled download quarantine tagging."
+    }
+  }
+
+  private func runBundledScript(named name: String, args: [String]) throws -> Data {
+    let url = try bundledResourceURL(named: name, extension: "sh")
+    let process = Process()
+    let output = Pipe()
+    let error = Pipe()
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = [url.path] + args
+    process.standardOutput = output
+    process.standardError = error
+    try process.run()
+    process.waitUntilExit()
+    let stdout = output.fileHandleForReading.readDataToEndOfFile()
+    let stderr = error.fileHandleForReading.readDataToEndOfFile()
+    guard process.terminationStatus == 0 else {
+      let message = String(data: stderr.isEmpty ? stdout : stderr, encoding: .utf8) ?? "Unknown script failure"
+      throw NSError(domain: appDisplayName, code: Int(process.terminationStatus), userInfo: [NSLocalizedDescriptionKey: message.trimmingCharacters(in: .whitespacesAndNewlines)])
+    }
+    return stdout
+  }
+
+  private func runPrivilegedGuardian(applyNow: Bool) throws {
+    let url = try bundledResourceURL(named: "applegate-guardian", extension: "sh")
+    let action = applyNow ? "--install-and-apply" : "--install"
+    let username = NSUserName()
+    let uid = String(getuid())
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    let command = ["/bin/sh", url.path, action, username, uid, home].map(shellQuote).joined(separator: " ")
+    let source = "do shell script " + appleScriptStringLiteral(command) + " with administrator privileges"
+    guard let appleScript = NSAppleScript(source: source) else {
+      throw NSError(domain: appDisplayName, code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not build the privileged AppleScript command."])
+    }
+    var scriptError: NSDictionary?
+    appleScript.executeAndReturnError(&scriptError)
+    if let scriptError {
+      let message = scriptError[NSAppleScript.errorMessage] as? String ?? "Privileged operation failed."
+      throw NSError(domain: appDisplayName, code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+  }
+
+  private func bundledResourceURL(named name: String, extension ext: String) throws -> URL {
+    #if SWIFT_PACKAGE
+    let bundle = Bundle.module
+    #else
+    let bundle = Bundle.main
+    #endif
+    if let url = bundle.url(forResource: name, withExtension: ext) {
+      return url
+    }
+    let fallback = URL(fileURLWithPath: fallbackProjectDir).appendingPathComponent("scripts/\(name).\(ext)")
+    if FileManager.default.fileExists(atPath: fallback.path) {
+      return fallback
+    }
+    throw NSError(domain: appDisplayName, code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing bundled resource \(name).\(ext)."])
+  }
+
+  private func shellQuote(_ value: String) -> String {
+    if value.isEmpty {
+      return "''"
+    }
+    return "'" + value.replacingOccurrences(of: "'", with: "'\"'\"'") + "'"
+  }
+
+  private func appleScriptStringLiteral(_ value: String) -> String {
+    let escaped = value
+      .replacingOccurrences(of: "\\", with: "\\\\")
+      .replacingOccurrences(of: "\"", with: "\\\"")
+    return "\"\(escaped)\""
+  }
+}
+
+@main
+struct AppleGateApp: App {
+  @StateObject private var model = AppModel()
+
+  var body: some Scene {
+    WindowGroup("__WINDOW_TITLE__") {
+      RootView()
+        .environmentObject(model)
+        .task {
+          await model.loadStatus()
+        }
+    }
+    .windowResizability(.contentSize)
+    .commands {
+      CommandGroup(replacing: .appInfo) {
+        Button("About \(appDisplayName)") {
+          NSApp.orderFrontStandardAboutPanel(nil)
+        }
+      }
+    }
+  }
+}
+
+private struct RootView: View {
+  @EnvironmentObject private var model: AppModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 18) {
+      header
+      directControls
+      enforcedControls
+      persistenceSection
+      footer
+    }
+    .padding(20)
+    .frame(minWidth: 860, minHeight: 680, alignment: .topLeading)
+    .alert("Disable protection?", isPresented: pendingConfirmationBinding, presenting: model.pendingConfirmation) { pending in
+      Button("Turn It Off", role: .destructive) {
+        model.confirmPendingToggle()
+      }
+      Button("Keep It On", role: .cancel) {}
+    } message: { pending in
+      Text(warningText(for: pending.key))
+    }
+  }
+
+  private var pendingConfirmationBinding: Binding<Bool> {
+    Binding(
+      get: { model.pendingConfirmation != nil },
+      set: { newValue in
+        if !newValue {
+          model.pendingConfirmation = nil
+        }
+      }
+    )
+  }
+
+  private var header: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(alignment: .firstTextBaseline, spacing: 12) {
+        Text("AppleGate")
+          .font(.system(size: 28, weight: .semibold))
+        if let status = model.status {
+          GuardianBadge(installed: status.guardian.installed, loaded: status.guardian.loaded)
+        }
+      }
+      Text("Turn off the macOS execution gates you do not want, and keep them from quietly turning themselves back on after a reboot or system update.")
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+      HStack(spacing: 10) {
+        Button("Reload") {
+          Task { await model.loadStatus() }
+        }
+        .disabled(model.isLoading || model.isBusy)
+        Button("Install or Repair Guardian") {
+          model.installGuardian()
+        }
+        .disabled(model.isBusy)
+        Button("Reveal State Folder") {
+          model.revealStateFolder()
+        }
+        .disabled(model.status == nil)
+      }
+    }
+  }
+
+  private var directControls: some View {
+    GroupBox {
+      VStack(alignment: .leading, spacing: 16) {
+        Text("Directly Disableable")
+          .font(.headline)
+        ProtectionToggleRow(
+          title: "Gatekeeper Assessments",
+          summary: "Controls whether macOS security assessment blocks running unauthorized apps and packages.",
+          detail: "This is the primary switch behind the familiar 'can’t be opened' and 'developer cannot be verified' execution gate.",
+          badges: ["Recommended On", "Admin Required"],
+          enabled: model.displayedEnabled(.gatekeeperAssessments),
+          desired: model.desiredEnabled(.gatekeeperAssessments),
+          mutable: true,
+          busy: model.isBusy,
+          onToggle: { model.handleToggle(.gatekeeperAssessments, enabled: $0) }
+        )
+        Divider()
+        ProtectionToggleRow(
+          title: "Download Quarantine Tagging",
+          summary: "Controls whether future downloads get quarantine metadata that triggers launch warnings and extra scrutiny.",
+          detail: "Turning this off affects newly tagged files. Existing quarantine attributes on files already downloaded remain until removed from those files.",
+          badges: ["Recommended On", "User Scope"],
+          enabled: model.displayedEnabled(.downloadQuarantine),
+          desired: model.desiredEnabled(.downloadQuarantine),
+          mutable: true,
+          busy: model.isBusy,
+          onToggle: { model.handleToggle(.downloadQuarantine, enabled: $0) }
+        )
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
+  private var enforcedControls: some View {
+    GroupBox {
+      VStack(alignment: .leading, spacing: 16) {
+        Text("Listed But Not Normally Disableable")
+          .font(.headline)
+        if let status = model.status {
+          ReadOnlyProtectionRow(
+            title: "Kernel Extension User Consent",
+            summary: "macOS still requires special consent before loading older kernel extensions.",
+            detail: status.kernelExtensionUserConsent.restriction,
+            enabled: status.kernelExtensionUserConsent.enabled
+          )
+          Divider()
+          ReadOnlyProtectionRow(
+            title: "XProtect and Revocation Enforcement",
+            summary: "Malware signature blocking, notarization revocation, and adjacent background enforcement stay under Apple’s control.",
+            detail: status.xprotectAndRevocation.restriction,
+            enabled: status.xprotectAndRevocation.enabled
+          )
+        } else {
+          ProgressView()
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
+  private var persistenceSection: some View {
+    GroupBox {
+      VStack(alignment: .leading, spacing: 12) {
+        Text("Persistence")
+          .font(.headline)
+        if let status = model.status {
+          Text(status.guardian.installed
+               ? "AppleGate can keep re-applying your chosen settings because the launchd guardian is installed."
+               : "The launchd guardian is not installed yet. Changes can still apply now, but they are not guaranteed to survive later system reversion until the guardian is installed.")
+            .fixedSize(horizontal: false, vertical: true)
+          HStack(spacing: 10) {
+            Button("Reveal Desired State File") {
+              model.revealDesiredStateFile()
+            }
+            Button("Install Guardian Now") {
+              model.installGuardian()
+            }
+            .disabled(model.isBusy)
+          }
+          Text("Desired state: \(status.desiredFile)")
+            .font(.system(size: 11, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+        } else {
+          ProgressView()
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
+  private var footer: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      if model.isLoading {
+        HStack(spacing: 8) {
+          ProgressView()
+            .controlSize(.small)
+          Text("Refreshing macOS policy state...")
+            .foregroundStyle(.secondary)
+        }
+      }
+      if !model.message.isEmpty {
+        Text(model.message)
+          .foregroundStyle(.secondary)
+      }
+      if !model.errorMessage.isEmpty {
+        Text(model.errorMessage)
+          .foregroundStyle(.red)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+
+  private func warningText(for key: ProtectionKey) -> String {
+    switch key {
+    case .gatekeeperAssessments:
+      return "Turning this off removes the main launch-time authorization barrier for unsigned and unnotarized software. The upside is mostly fewer false blocks and fewer insulting trash prompts. The security benefit you give up is that macOS stops doing its normal trust check before launch."
+    case .downloadQuarantine:
+      return "Turning this off stops future downloads from being tagged for first-run warnings and related scrutiny. The upside is mostly less friction. The protection you give up is that macOS loses a common signal it uses to decide that a file came from an external download source."
+    }
+  }
+}
+
+private struct GuardianBadge: View {
+  var installed: Bool
+  var loaded: Bool
+
+  var body: some View {
+    Text(installed && loaded ? "Guardian Active" : (installed ? "Guardian Installed" : "Guardian Missing"))
+      .font(.system(size: 11, weight: .semibold))
+      .padding(.horizontal, 10)
+      .padding(.vertical, 5)
+      .background(installed && loaded ? Color.green.opacity(0.16) : Color.orange.opacity(0.16))
+      .clipShape(Capsule())
+  }
+}
+
+private struct ProtectionToggleRow: View {
+  var title: String
+  var summary: String
+  var detail: String
+  var badges: [String]
+  var enabled: Bool
+  var desired: Bool
+  var mutable: Bool
+  var busy: Bool
+  var onToggle: (Bool) -> Void
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 18) {
+      VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 8) {
+          Text(title)
+            .font(.title3.weight(.semibold))
+          ForEach(badges, id: \.self) { badge in
+            Text(badge)
+              .font(.system(size: 11, weight: .medium))
+              .padding(.horizontal, 8)
+              .padding(.vertical, 3)
+              .background(Color.secondary.opacity(0.12))
+              .clipShape(Capsule())
+          }
+        }
+        Text(summary)
+          .fixedSize(horizontal: false, vertical: true)
+        Text(detail)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+        Text("Live state: \(enabled ? "On" : "Off") • Desired state: \(desired ? "On" : "Off")")
+          .font(.system(size: 11, design: .monospaced))
+          .foregroundStyle(.secondary)
+      }
+      Spacer(minLength: 16)
+      Toggle("", isOn: Binding(get: { enabled }, set: onToggle))
+        .labelsHidden()
+        .disabled(!mutable || busy)
+        .toggleStyle(.switch)
+    }
+  }
+}
+
+private struct ReadOnlyProtectionRow: View {
+  var title: String
+  var summary: String
+  var detail: String
+  var enabled: Bool
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 18) {
+      VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 8) {
+          Text(title)
+            .font(.title3.weight(.semibold))
+          Text("Recommended On")
+            .font(.system(size: 11, weight: .medium))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.secondary.opacity(0.12))
+            .clipShape(Capsule())
+          Text("Not Here")
+            .font(.system(size: 11, weight: .medium))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.secondary.opacity(0.12))
+            .clipShape(Capsule())
+        }
+        Text(summary)
+          .fixedSize(horizontal: false, vertical: true)
+        Text(detail)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+        Text("Live state: \(enabled ? "On" : "Off")")
+          .font(.system(size: 11, design: .monospaced))
+          .foregroundStyle(.secondary)
+      }
+      Spacer(minLength: 16)
+      Text(enabled ? "On" : "Off")
+        .font(.system(size: 13, weight: .semibold))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.secondary.opacity(0.12))
+        .clipShape(Capsule())
+    }
+  }
+}

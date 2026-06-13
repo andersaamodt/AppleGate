@@ -1,0 +1,22 @@
+{
+  "version": "native-desktop-ir/v1",
+  "format": "yaml-1.2-json-compatible",
+  "licenseNotice": "Repo-local AppleGate emission material.",
+  "app": {
+    "id": "applegate",
+    "name": "AppleGate",
+    "targets": ["macos"],
+    "window": {
+      "id": "window.main",
+      "name": "mainWindow",
+      "type": "Window",
+      "title": "AppleGate",
+      "width": 118,
+      "minWidth": 104,
+      "height": 88,
+      "minHeight": 72
+    }
+  },
+  "extensions": []
+}
+

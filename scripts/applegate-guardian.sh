@@ -1,0 +1,208 @@
+#!/bin/sh
+
+case "${1-}" in
+--help|--usage|-h)
+  cat <<'USAGE'
+Usage: applegate-guardian.sh ACTION USER UID HOME
+
+Actions:
+  --install USER UID HOME
+  --install-and-apply USER UID HOME
+  --apply-now USER UID HOME
+  --tick USER UID HOME
+USAGE
+  exit 0
+  ;;
+esac
+
+set -eu
+
+PATH=/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}
+
+system_root=${APPLEGATE_SYSTEM_ROOT:-"/Library/Application Support/AppleGate"}
+launchd_dir=${APPLEGATE_LAUNCHD_DIR:-/Library/LaunchDaemons}
+spctl_cmd=${APPLEGATE_SPCTL:-/usr/sbin/spctl}
+defaults_cmd=${APPLEGATE_DEFAULTS:-/usr/bin/defaults}
+launchctl_cmd=${APPLEGATE_LAUNCHCTL:-/bin/launchctl}
+sudo_cmd=${APPLEGATE_SUDO:-/usr/bin/sudo}
+guardian_label=com.applegate.guardian
+installed_script="$system_root/applegate-guardian.sh"
+plist_path="$launchd_dir/$guardian_label.plist"
+log_path="$system_root/guardian.log"
+
+timestamp() {
+  date '+%Y-%m-%d %H:%M:%S'
+}
+
+log_line() {
+  mkdir -p "$system_root"
+  printf '%s %s\n' "$(timestamp)" "$1" >> "$log_path"
+}
+
+record_test_command() {
+  if [ -n "${APPLEGATE_TEST_LOG:-}" ]; then
+    printf '%s\n' "$*" >> "$APPLEGATE_TEST_LOG"
+  fi
+}
+
+bool_value() {
+  case ${1-} in
+    1|true|TRUE|yes|YES|on|ON|enabled|ENABLED) printf '1\n' ;;
+    0|false|FALSE|no|NO|off|OFF|disabled|DISABLED) printf '0\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+read_key_value_file() {
+  file=$1
+  key=$2
+  [ -f "$file" ] || return 1
+  awk -F= -v wanted="$key" '$1 == wanted { print substr($0, index($0, "=") + 1); found = 1 } END { exit found ? 0 : 1 }' "$file"
+}
+
+desired_file_for_home() {
+  target_home=$1
+  printf '%s\n' "$target_home/applegate/config/desired-state.env"
+}
+
+desired_bool() {
+  desired_file=$1
+  key=$2
+  default_value=${3:-1}
+  value=$(read_key_value_file "$desired_file" "$key" 2>/dev/null || printf '%s' "$default_value")
+  bool_value "$value" 2>/dev/null || printf '%s\n' "$default_value"
+}
+
+install_guardian() {
+  install_user=$1
+  install_uid=$2
+  install_home=$3
+
+  mkdir -p "$system_root" "$launchd_dir"
+  cp "$0" "$installed_script"
+  chmod 755 "$installed_script"
+
+  cat > "$plist_path" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$guardian_label</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>$installed_script</string>
+    <string>--tick</string>
+    <string>$install_user</string>
+    <string>$install_uid</string>
+    <string>$install_home</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>30</integer>
+  <key>StandardOutPath</key><string>$log_path</string>
+  <key>StandardErrorPath</key><string>$log_path</string>
+</dict></plist>
+PLIST
+
+  record_test_command "launchctl bootout system/$guardian_label"
+  if [ "${APPLEGATE_TEST_SKIP_LAUNCHCTL:-0}" != 1 ]; then
+    "$launchctl_cmd" bootout "system/$guardian_label" >/dev/null 2>&1 || true
+    "$launchctl_cmd" bootstrap system "$plist_path" >/dev/null 2>&1 || true
+    "$launchctl_cmd" enable "system/$guardian_label" >/dev/null 2>&1 || true
+    "$launchctl_cmd" kickstart -k "system/$guardian_label" >/dev/null 2>&1 || true
+  else
+    record_test_command "launchctl bootstrap system $plist_path"
+    record_test_command "launchctl enable system/$guardian_label"
+    record_test_command "launchctl kickstart -k system/$guardian_label"
+  fi
+  log_line "installed guardian for user=$install_user uid=$install_uid home=$install_home"
+}
+
+apply_quarantine_pref() {
+  target_user=$1
+  target_home=$2
+  enabled=$3
+
+  if [ "$enabled" = 1 ]; then
+    record_test_command "defaults write com.apple.LaunchServices LSQuarantine -bool true"
+    record_test_command "defaults write com.apple.LaunchServices/com.apple.launchservices.secure LSQuarantine -bool true"
+    if [ "${APPLEGATE_TEST_SKIP_DEFAULTS:-0}" != 1 ]; then
+      "$sudo_cmd" -u "$target_user" env HOME="$target_home" "$defaults_cmd" write com.apple.LaunchServices LSQuarantine -bool true
+      "$sudo_cmd" -u "$target_user" env HOME="$target_home" "$defaults_cmd" write com.apple.LaunchServices/com.apple.launchservices.secure LSQuarantine -bool true
+    fi
+  else
+    record_test_command "defaults write com.apple.LaunchServices LSQuarantine -bool false"
+    record_test_command "defaults write com.apple.LaunchServices/com.apple.launchservices.secure LSQuarantine -bool false"
+    if [ "${APPLEGATE_TEST_SKIP_DEFAULTS:-0}" != 1 ]; then
+      "$sudo_cmd" -u "$target_user" env HOME="$target_home" "$defaults_cmd" write com.apple.LaunchServices LSQuarantine -bool false
+      "$sudo_cmd" -u "$target_user" env HOME="$target_home" "$defaults_cmd" write com.apple.LaunchServices/com.apple.launchservices.secure LSQuarantine -bool false
+    fi
+  fi
+}
+
+apply_desired_state() {
+  target_user=$1
+  target_uid=$2
+  target_home=$3
+  desired_file=$(desired_file_for_home "$target_home")
+  gatekeeper_desired=$(desired_bool "$desired_file" gatekeeper_assessments 1)
+  quarantine_desired=$(desired_bool "$desired_file" download_quarantine 1)
+
+  if [ "$gatekeeper_desired" = 1 ]; then
+    record_test_command "spctl --global-enable"
+    if [ "${APPLEGATE_TEST_SKIP_SPCTL:-0}" != 1 ]; then
+      "$spctl_cmd" --global-enable >/dev/null 2>&1 || log_line "failed gatekeeper enable for user=$target_user uid=$target_uid"
+    fi
+  else
+    record_test_command "spctl --global-disable"
+    if [ "${APPLEGATE_TEST_SKIP_SPCTL:-0}" != 1 ]; then
+      "$spctl_cmd" --global-disable >/dev/null 2>&1 || log_line "failed gatekeeper disable for user=$target_user uid=$target_uid"
+    fi
+  fi
+
+  if apply_quarantine_pref "$target_user" "$target_home" "$quarantine_desired" >/dev/null 2>&1; then
+    :
+  else
+    log_line "failed quarantine apply for user=$target_user uid=$target_uid"
+  fi
+
+  log_line "applied state gatekeeper=$gatekeeper_desired quarantine=$quarantine_desired user=$target_user uid=$target_uid"
+}
+
+action=${1-}
+target_user=${2-}
+target_uid=${3-}
+target_home=${4-}
+
+[ -n "$action" ] || {
+  printf '%s\n' 'applegate-guardian: action is required' >&2
+  exit 1
+}
+[ -n "$target_user" ] || {
+  printf '%s\n' 'applegate-guardian: USER is required' >&2
+  exit 1
+}
+[ -n "$target_uid" ] || {
+  printf '%s\n' 'applegate-guardian: UID is required' >&2
+  exit 1
+}
+[ -n "$target_home" ] || {
+  printf '%s\n' 'applegate-guardian: HOME is required' >&2
+  exit 1
+}
+
+case $action in
+  --install)
+    install_guardian "$target_user" "$target_uid" "$target_home"
+    ;;
+  --install-and-apply)
+    install_guardian "$target_user" "$target_uid" "$target_home"
+    apply_desired_state "$target_user" "$target_uid" "$target_home"
+    ;;
+  --apply-now|--tick)
+    apply_desired_state "$target_user" "$target_uid" "$target_home"
+    ;;
+  *)
+    printf '%s\n' "applegate-guardian: unknown action '$action'" >&2
+    exit 1
+    ;;
+esac
