@@ -37,6 +37,9 @@ guardian_label=com.applegate.guardian
 guardian_plist=/Library/LaunchDaemons/$guardian_label.plist
 guardian_script="/Library/Application Support/AppleGate/applegate-guardian.sh"
 systempolicy_prefs=${APPLEGATE_SYSTEMPOLICY_PREFS:-/var/db/SystemPolicyConfiguration/SystemPolicy-prefs.plist}
+csrutil_cmd=${APPLEGATE_CSRUTIL:-/usr/bin/csrutil}
+nvram_cmd=${APPLEGATE_NVRAM:-/usr/sbin/nvram}
+softwareupdate_domain=${APPLEGATE_SOFTWAREUPDATE_DOMAIN:-/Library/Preferences/com.apple.SoftwareUpdate}
 
 bool_value() {
   case ${1-} in
@@ -94,6 +97,15 @@ defaults_bool() {
     0|false|FALSE|no|NO) printf '0\n' ;;
     *) printf '%s\n' "$default_value" ;;
   esac
+}
+
+path_exists_bool() {
+  path=$1
+  if [ -e "$path" ]; then
+    printf '1\n'
+  else
+    printf '0\n'
+  fi
 }
 
 gatekeeper_current() {
@@ -161,6 +173,36 @@ kext_consent_current() {
   esac
 }
 
+sip_current() {
+  output=$("$csrutil_cmd" status 2>/dev/null || true)
+  case $output in
+    *enabled*) printf '1\n' ;;
+    *disabled*) printf '0\n' ;;
+    *) printf '1\n' ;;
+  esac
+}
+
+authenticated_root_current() {
+  output=$("$csrutil_cmd" authenticated-root status 2>/dev/null || true)
+  case $output in
+    *enabled*) printf '1\n' ;;
+    *disabled*) printf '0\n' ;;
+    *) printf '1\n' ;;
+  esac
+}
+
+amfi_current() {
+  boot_args=$("$nvram_cmd" boot-args 2>/dev/null || true)
+  case $boot_args in
+    *amfi_get_out_of_my_way=1*|*cs_enforcement_disable=1*) printf '0\n' ;;
+    *) printf '1\n' ;;
+  esac
+}
+
+config_data_current() {
+  defaults_bool "$softwareupdate_domain" ConfigDataInstall 1
+}
+
 guardian_installed() {
   if [ -n "${APPLEGATE_TEST_GUARDIAN_INSTALLED:-}" ]; then
     bool_value "$APPLEGATE_TEST_GUARDIAN_INSTALLED"
@@ -189,6 +231,12 @@ status_json() {
   gatekeeper_now=$(gatekeeper_current)
   quarantine_now=$(quarantine_current)
   kext_now=$(kext_consent_current)
+  sip_now=$(sip_current)
+  authenticated_root_now=$(authenticated_root_current)
+  amfi_now=$(amfi_current)
+  config_data_now=$(config_data_current)
+  xprotect_now=$(path_exists_bool /Library/Apple/System/Library/CoreServices/XProtect.bundle)
+  xprotect_remediator_now=$(path_exists_bool /Library/Apple/System/Library/CoreServices/XProtect.app)
   gatekeeper_desired=$(desired_bool gatekeeper_assessments 1)
   quarantine_desired=$(desired_bool download_quarantine 1)
   installed=$(guardian_installed)
@@ -209,9 +257,38 @@ status_json() {
   printf '"download_quarantine":{"desired":%s,"enabled":%s,"recommended_on":false,"mutable":true},' \
     "$( [ "$quarantine_desired" = 1 ] && printf true || printf false )" \
     "$( [ "$quarantine_now" = 1 ] && printf true || printf false )"
+  printf '"notarization":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"Follows Gatekeeper and launch checks","status_label":%s},' \
+    "$( [ "$gatekeeper_now" = 1 ] && printf true || printf false )" \
+    "$(json_string "$( [ "$gatekeeper_now" = 1 ] && printf 'On' || printf 'Off' )")"
+  printf '"xprotect":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"No supported off switch from normal macOS","status_label":%s},' \
+    "$( [ "$xprotect_now" = 1 ] && printf true || printf false )" \
+    "$(json_string "$( [ "$xprotect_now" = 1 ] && printf 'On' || printf 'Off' )")"
+  printf '"xprotect_remediator":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"Background malware remediation","status_label":%s},' \
+    "$( [ "$xprotect_remediator_now" = 1 ] && printf true || printf false )" \
+    "$(json_string "$( [ "$xprotect_remediator_now" = 1 ] && printf 'On' || printf 'Off' )")"
+  printf '"background_security_updates":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"Controlled by Software Update background security data","status_label":%s},' \
+    "$( [ "$config_data_now" = 1 ] && printf true || printf false )" \
+    "$(json_string "$( [ "$config_data_now" = 1 ] && printf 'On' || printf 'Off' )")"
+  printf '"tcc":{"enabled":true,"recommended_on":true,"mutable":false,"restriction":"Per-app consent system for files, camera, microphone, Accessibility, Automation, and more","status_label":"On"},'
+  printf '"app_sandbox":{"enabled":true,"recommended_on":true,"mutable":false,"restriction":"Applies to sandboxed apps only","status_label":"Per App"},'
+  printf '"library_validation":{"enabled":true,"recommended_on":true,"mutable":false,"restriction":"Applies to hardened apps only","status_label":"Per App"},'
+  printf '"mandatory_code_signing":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"Built into macOS app security","status_label":%s},' \
+    "$( [ "$amfi_now" = 1 ] && printf true || printf false )" \
+    "$(json_string "$( [ "$amfi_now" = 1 ] && printf 'On' || printf 'Off' )")"
+  printf '"amfi":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"Kernel-level code-signing enforcement","status_label":%s},' \
+    "$( [ "$amfi_now" = 1 ] && printf true || printf false )" \
+    "$(json_string "$( [ "$amfi_now" = 1 ] && printf 'On' || printf 'Off' )")"
+  printf '"system_integrity_protection":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"Recovery OS only","status_label":%s},' \
+    "$( [ "$sip_now" = 1 ] && printf true || printf false )" \
+    "$(json_string "$( [ "$sip_now" = 1 ] && printf 'On' || printf 'Off' )")"
+  printf '"sealed_system_volume":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"Recovery OS only","status_label":%s},' \
+    "$( [ "$authenticated_root_now" = 1 ] && printf true || printf false )" \
+    "$(json_string "$( [ "$authenticated_root_now" = 1 ] && printf 'On' || printf 'Off' )")"
+  printf '"background_task_management":{"enabled":true,"recommended_on":true,"mutable":false,"restriction":"Per-item approval prompts in System Settings","status_label":"On"},'
+  printf '"lockdown_mode":{"enabled":false,"recommended_on":true,"mutable":false,"restriction":"Privacy & Security; detection not yet implemented","status_label":"Unknown"},'
   printf '"kernel_extension_user_consent":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"Recovery OS only"},' \
     "$( [ "$kext_now" = 1 ] && printf true || printf false )"
-  printf '"xprotect_and_revocation":{"enabled":true,"recommended_on":true,"mutable":false,"restriction":"No supported off switch from normal macOS"}'
+  printf '"xprotect_and_revocation":{"enabled":true,"recommended_on":true,"mutable":false,"restriction":"No supported off switch from normal macOS","status_label":"On"}'
   printf '}\n'
 }
 

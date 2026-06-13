@@ -38,12 +38,14 @@ struct ReadOnlyProtectionStatus: Decodable {
   var recommendedOn: Bool
   var mutable: Bool
   var restriction: String
+  var statusLabel: String?
 
   enum CodingKeys: String, CodingKey {
     case enabled
     case recommendedOn = "recommended_on"
     case mutable
     case restriction
+    case statusLabel = "status_label"
   }
 }
 
@@ -54,6 +56,19 @@ struct BackendStatus: Decodable {
   var guardian: GuardianStatus
   var gatekeeperAssessments: MutableProtectionStatus
   var downloadQuarantine: MutableProtectionStatus
+  var notarization: ReadOnlyProtectionStatus
+  var xprotect: ReadOnlyProtectionStatus
+  var xprotectRemediator: ReadOnlyProtectionStatus
+  var backgroundSecurityUpdates: ReadOnlyProtectionStatus
+  var tcc: ReadOnlyProtectionStatus
+  var appSandbox: ReadOnlyProtectionStatus
+  var libraryValidation: ReadOnlyProtectionStatus
+  var mandatoryCodeSigning: ReadOnlyProtectionStatus
+  var amfi: ReadOnlyProtectionStatus
+  var systemIntegrityProtection: ReadOnlyProtectionStatus
+  var sealedSystemVolume: ReadOnlyProtectionStatus
+  var backgroundTaskManagement: ReadOnlyProtectionStatus
+  var lockdownMode: ReadOnlyProtectionStatus
   var kernelExtensionUserConsent: ReadOnlyProtectionStatus
   var xprotectAndRevocation: ReadOnlyProtectionStatus
 
@@ -64,6 +79,19 @@ struct BackendStatus: Decodable {
     case guardian
     case gatekeeperAssessments = "gatekeeper_assessments"
     case downloadQuarantine = "download_quarantine"
+    case notarization
+    case xprotect
+    case xprotectRemediator = "xprotect_remediator"
+    case backgroundSecurityUpdates = "background_security_updates"
+    case tcc
+    case appSandbox = "app_sandbox"
+    case libraryValidation = "library_validation"
+    case mandatoryCodeSigning = "mandatory_code_signing"
+    case amfi
+    case systemIntegrityProtection = "system_integrity_protection"
+    case sealedSystemVolume = "sealed_system_volume"
+    case backgroundTaskManagement = "background_task_management"
+    case lockdownMode = "lockdown_mode"
     case kernelExtensionUserConsent = "kernel_extension_user_consent"
     case xprotectAndRevocation = "xprotect_and_revocation"
   }
@@ -124,10 +152,7 @@ final class AppModel: ObservableObject {
     autoRefreshTask = nil
   }
 
-  func displayedEnabled(_ key: ProtectionKey) -> Bool {
-    if let override = toggleOverrides[key] {
-      return override
-    }
+  func liveEnabled(_ key: ProtectionKey) -> Bool {
     guard let status else { return true }
     switch key {
     case .gatekeeperAssessments:
@@ -158,7 +183,7 @@ final class AppModel: ObservableObject {
   }
 
   func handleToggle(_ key: ProtectionKey, enabled: Bool) {
-    if enabled == displayedEnabled(key) {
+    if enabled == displayedDesired(key) {
       return
     }
     if !enabled && recommendedOn(key) {
@@ -168,6 +193,13 @@ final class AppModel: ObservableObject {
     Task {
       await applyToggle(key, enabled: enabled)
     }
+  }
+
+  func displayedDesired(_ key: ProtectionKey) -> Bool {
+    if let override = toggleOverrides[key] {
+      return override
+    }
+    return desiredEnabled(key)
   }
 
   func confirmPendingToggle() {
@@ -183,11 +215,6 @@ final class AppModel: ObservableObject {
       await ensureGuardianInstalled(applyNow: true)
       await loadStatus()
     }
-  }
-
-  func revealDesiredStateFile() {
-    guard let status else { return }
-    NSWorkspace.shared.selectFile(status.desiredFile, inFileViewerRootedAtPath: status.appHome)
   }
 
   private func applyToggle(_ key: ProtectionKey, enabled: Bool) async {
@@ -380,13 +407,13 @@ private struct RootView: View {
   private var macOSControls: some View {
     GroupBox {
       VStack(alignment: .leading, spacing: 16) {
-        Text("macOS")
+        Text("Common")
           .font(.headline)
         ProtectionToggleRow(
-          title: "Download Quarantine",
+          statement: "Download Quarantine tags downloaded files so macOS can warn before opening them.",
           badges: ["User"],
-          enabled: model.displayedEnabled(.downloadQuarantine),
-          desired: model.desiredEnabled(.downloadQuarantine),
+          liveEnabled: model.liveEnabled(.downloadQuarantine),
+          desiredEnabled: model.displayedDesired(.downloadQuarantine),
           mutable: true,
           busy: model.isBusy,
           onToggle: { model.handleToggle(.downloadQuarantine, enabled: $0) }
@@ -394,17 +421,99 @@ private struct RootView: View {
         Divider()
         if let status = model.status {
           ReadOnlyProtectionRow(
-            title: "Kernel Extension Consent",
+            statement: "Background Task Management asks before apps add login or background items.",
             badges: ["Recommended On", "Not Here"],
-            detail: status.kernelExtensionUserConsent.restriction,
-            enabled: status.kernelExtensionUserConsent.enabled
+            detail: status.backgroundTaskManagement.restriction,
+            statusLabel: status.backgroundTaskManagement.statusLabel,
+            enabled: status.backgroundTaskManagement.enabled
           )
           Divider()
           ReadOnlyProtectionRow(
-            title: "XProtect and Revocation",
+            statement: "Transparency, Consent, and Control (TCC) asks before apps get access to files, camera, microphone, Accessibility, Automation, and similar powers.",
             badges: ["Recommended On", "Not Here"],
-            detail: status.xprotectAndRevocation.restriction,
-            enabled: status.xprotectAndRevocation.enabled
+            detail: status.tcc.restriction,
+            statusLabel: status.tcc.statusLabel,
+            enabled: status.tcc.enabled
+          )
+          Divider()
+          ReadOnlyProtectionRow(
+            statement: "App Sandbox limits what sandboxed apps can access.",
+            badges: ["Recommended On", "Per App"],
+            detail: status.appSandbox.restriction,
+            statusLabel: status.appSandbox.statusLabel,
+            enabled: status.appSandbox.enabled
+          )
+          Divider()
+          ReadOnlyProtectionRow(
+            statement: "Library Validation blocks hardened apps from loading unsigned libraries.",
+            badges: ["Recommended On", "Per App"],
+            detail: status.libraryValidation.restriction,
+            statusLabel: status.libraryValidation.statusLabel,
+            enabled: status.libraryValidation.enabled
+          )
+          Divider()
+          ReadOnlyProtectionRow(
+            statement: "Mandatory App Code Signing requires signed code for many protected app capabilities.",
+            badges: ["Recommended On", "Not Here"],
+            detail: status.mandatoryCodeSigning.restriction,
+            statusLabel: status.mandatoryCodeSigning.statusLabel,
+            enabled: status.mandatoryCodeSigning.enabled
+          )
+          Divider()
+          ReadOnlyProtectionRow(
+            statement: "AMFI enforces code-signing rules in the kernel.",
+            badges: ["Recommended On", "Not Here"],
+            detail: status.amfi.restriction,
+            statusLabel: status.amfi.statusLabel,
+            enabled: status.amfi.enabled
+          )
+          Divider()
+          ReadOnlyProtectionRow(
+            statement: "XProtect blocks known malware.",
+            badges: ["Recommended On", "Not Here"],
+            detail: status.xprotect.restriction,
+            statusLabel: status.xprotect.statusLabel,
+            enabled: status.xprotect.enabled
+          )
+          Divider()
+          ReadOnlyProtectionRow(
+            statement: "XProtect Remediator removes known malware in the background.",
+            badges: ["Recommended On", "Not Here"],
+            detail: status.xprotectRemediator.restriction,
+            statusLabel: status.xprotectRemediator.statusLabel,
+            enabled: status.xprotectRemediator.enabled
+          )
+          Divider()
+          ReadOnlyProtectionRow(
+            statement: "Background Security Configuration Updates push Gatekeeper, XProtect, and TCC security data in the background.",
+            badges: ["Recommended On", "Not Here"],
+            detail: status.backgroundSecurityUpdates.restriction,
+            statusLabel: status.backgroundSecurityUpdates.statusLabel,
+            enabled: status.backgroundSecurityUpdates.enabled
+          )
+          Divider()
+          ReadOnlyProtectionRow(
+            statement: "System Integrity Protection prevents even root from changing protected system areas.",
+            badges: ["Recommended On", "Recovery OS"],
+            detail: status.systemIntegrityProtection.restriction,
+            statusLabel: status.systemIntegrityProtection.statusLabel,
+            enabled: status.systemIntegrityProtection.enabled
+          )
+          Divider()
+          ReadOnlyProtectionRow(
+            statement: "The Sealed System Volume cryptographically seals the system partition.",
+            badges: ["Recommended On", "Recovery OS"],
+            detail: status.sealedSystemVolume.restriction,
+            statusLabel: status.sealedSystemVolume.statusLabel,
+            enabled: status.sealedSystemVolume.enabled
+          )
+          Divider()
+          ReadOnlyProtectionRow(
+            statement: "Lockdown Mode imposes extreme restrictions for people at high risk of targeted attack.",
+            badges: ["Recommended On", "Not Here"],
+            detail: status.lockdownMode.restriction,
+            statusLabel: status.lockdownMode.statusLabel,
+            enabled: status.lockdownMode.enabled
           )
         } else {
           ProgressView()
@@ -420,15 +529,41 @@ private struct RootView: View {
         Text("Gatekeeper")
           .font(.headline)
         ProtectionToggleRow(
-          title: "Assessments",
+          statement: "Gatekeeper prevents running unauthorized apps, and sometimes lies that an app is corrupt when it is merely not authorized by Apple.",
           badges: ["Admin"],
-          enabled: model.displayedEnabled(.gatekeeperAssessments),
-          desired: model.desiredEnabled(.gatekeeperAssessments),
+          liveEnabled: model.liveEnabled(.gatekeeperAssessments),
+          desiredEnabled: model.displayedDesired(.gatekeeperAssessments),
           modeLabel: model.status?.gatekeeperAssessments.modeLabel,
           mutable: true,
           busy: model.isBusy,
           onToggle: { model.handleToggle(.gatekeeperAssessments, enabled: $0) }
         )
+        Divider()
+        if let status = model.status {
+          ReadOnlyProtectionRow(
+            statement: "App Notarization requires Apple-scanned approval for normal launch without extra friction.",
+            badges: ["Recommended On", "Follows Gatekeeper"],
+            detail: status.notarization.restriction,
+            statusLabel: status.notarization.statusLabel,
+            enabled: status.notarization.enabled
+          )
+          Divider()
+          ReadOnlyProtectionRow(
+            statement: "Kernel Extension User Consent blocks older kernel extensions until you approve them.",
+            badges: ["Recommended On", "Recovery OS"],
+            detail: status.kernelExtensionUserConsent.restriction,
+            statusLabel: status.kernelExtensionUserConsent.statusLabel,
+            enabled: status.kernelExtensionUserConsent.enabled
+          )
+          Divider()
+          ReadOnlyProtectionRow(
+            statement: "Gatekeeper revocation checks can block apps whose signing or notarization has later been revoked.",
+            badges: ["Recommended On", "Not Here"],
+            detail: status.xprotectAndRevocation.restriction,
+            statusLabel: status.xprotectAndRevocation.statusLabel,
+            enabled: status.xprotectAndRevocation.enabled
+          )
+        }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -503,10 +638,10 @@ private struct GuardianBadge: View {
 }
 
 private struct ProtectionToggleRow: View {
-  var title: String
+  var statement: String
   var badges: [String]
-  var enabled: Bool
-  var desired: Bool
+  var liveEnabled: Bool
+  var desiredEnabled: Bool
   var modeLabel: String?
   var mutable: Bool
   var busy: Bool
@@ -515,9 +650,9 @@ private struct ProtectionToggleRow: View {
   var body: some View {
     HStack(alignment: .top, spacing: 18) {
       VStack(alignment: .leading, spacing: 8) {
+        Text(statement)
+          .fixedSize(horizontal: false, vertical: true)
         HStack(spacing: 8) {
-          Text(title)
-            .font(.title3.weight(.semibold))
           ForEach(badges, id: \.self) { badge in
             Text(badge)
               .font(.system(size: 11, weight: .medium))
@@ -527,38 +662,37 @@ private struct ProtectionToggleRow: View {
               .clipShape(Capsule())
           }
         }
-        Text(statusLine)
-          .font(.system(size: 11, design: .monospaced))
-          .foregroundStyle(.secondary)
       }
       Spacer(minLength: 16)
-      Toggle("", isOn: Binding(get: { enabled }, set: onToggle))
-        .labelsHidden()
-        .disabled(!mutable || busy)
-        .toggleStyle(.switch)
+      HStack(spacing: 8) {
+        if liveEnabled != desiredEnabled {
+          StatusPill(text: "Live \(liveEnabled ? "On" : "Off")")
+        }
+        if let modeLabel, !modeLabel.isEmpty {
+          StatusPill(text: modeLabel)
+        }
+        Toggle("", isOn: Binding(get: { desiredEnabled }, set: onToggle))
+          .labelsHidden()
+          .disabled(!mutable || busy)
+          .toggleStyle(.switch)
+      }
     }
-  }
-
-  private var statusLine: String {
-    if let modeLabel, !modeLabel.isEmpty {
-      return "Live \(enabled ? "On" : "Off") • Want \(desired ? "On" : "Off") • \(modeLabel)"
-    }
-    return "Live \(enabled ? "On" : "Off") • Want \(desired ? "On" : "Off")"
   }
 }
 
 private struct ReadOnlyProtectionRow: View {
-  var title: String
+  var statement: String
   var badges: [String]
   var detail: String
+  var statusLabel: String?
   var enabled: Bool
 
   var body: some View {
     HStack(alignment: .top, spacing: 18) {
       VStack(alignment: .leading, spacing: 8) {
+        Text(statement)
+          .fixedSize(horizontal: false, vertical: true)
         HStack(spacing: 8) {
-          Text(title)
-            .font(.title3.weight(.semibold))
           ForEach(badges, id: \.self) { badge in
             Text(badge)
               .font(.system(size: 11, weight: .medium))
@@ -571,17 +705,22 @@ private struct ReadOnlyProtectionRow: View {
         Text(detail)
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
-        Text("Live \(enabled ? "On" : "Off")")
-          .font(.system(size: 11, design: .monospaced))
-          .foregroundStyle(.secondary)
       }
       Spacer(minLength: 16)
-      Text(enabled ? "On" : "Off")
-        .font(.system(size: 13, weight: .semibold))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Color.secondary.opacity(0.12))
-        .clipShape(Capsule())
+      StatusPill(text: statusLabel ?? (enabled ? "On" : "Off"))
     }
+  }
+}
+
+private struct StatusPill: View {
+  var text: String
+
+  var body: some View {
+    Text(text)
+      .font(.system(size: 13, weight: .semibold))
+      .padding(.horizontal, 12)
+      .padding(.vertical, 6)
+      .background(Color.secondary.opacity(0.12))
+      .clipShape(Capsule())
   }
 }
