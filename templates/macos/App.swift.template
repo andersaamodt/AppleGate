@@ -324,9 +324,9 @@ private struct RootView: View {
     ScrollView(.vertical) {
       VStack(alignment: .leading, spacing: 18) {
         header
-        directControls
-        enforcedControls
-        persistenceSection
+        macOSControls
+        gatekeeperSection
+        guardianSection
         footer
       }
       .padding(20)
@@ -356,80 +356,44 @@ private struct RootView: View {
   }
 
   private var header: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      if let status = model.status {
-        GuardianBadge(installed: status.guardian.installed, loaded: status.guardian.loaded)
+    HStack(spacing: 10) {
+      Button("Reload") {
+        Task { await model.loadStatus() }
       }
-      Text("Turn off authoritarian macOS software gatekeeping features, permanently.")
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-      HStack(spacing: 10) {
-        Button("Reload") {
-          Task { await model.loadStatus() }
-        }
-        .disabled(model.isLoading || model.isBusy)
-        Button("Install or Repair Guardian") {
-          model.installGuardian()
-        }
-        .disabled(model.isBusy)
-        Button("Reveal State Folder") {
-          model.revealStateFolder()
-        }
-        .disabled(model.status == nil)
+      .disabled(model.isLoading || model.isBusy)
+      Button("Reveal State Folder") {
+        model.revealStateFolder()
       }
+      .disabled(model.status == nil)
     }
   }
 
-  private var directControls: some View {
+  private var macOSControls: some View {
     GroupBox {
       VStack(alignment: .leading, spacing: 16) {
-        Text("Directly Disableable")
+        Text("macOS")
           .font(.headline)
         ProtectionToggleRow(
-          title: "Gatekeeper Assessments",
-          summary: "Controls whether macOS security assessment blocks running unauthorized apps and packages.",
-          detail: "This is the primary switch behind the familiar 'can’t be opened' and 'developer cannot be verified' execution gate. AppleGate also writes the root System Policy preference that backs the System Settings 'Allow applications from' dropdown, so it can bypass that GUI step instead of depending on it.",
-          badges: ["Admin Required"],
-          enabled: model.displayedEnabled(.gatekeeperAssessments),
-          desired: model.desiredEnabled(.gatekeeperAssessments),
-          modeLabel: model.status?.gatekeeperAssessments.modeLabel,
-          mutable: true,
-          busy: model.isBusy,
-          onToggle: { model.handleToggle(.gatekeeperAssessments, enabled: $0) }
-        )
-        Divider()
-        ProtectionToggleRow(
-          title: "Download Quarantine Tagging",
-          summary: "Controls whether future downloads get quarantine metadata that triggers launch warnings and extra scrutiny.",
-          detail: "Turning this off affects newly tagged files. Existing quarantine attributes on files already downloaded remain until removed from those files.",
-          badges: ["User Scope"],
+          title: "Download Quarantine",
+          badges: ["User"],
           enabled: model.displayedEnabled(.downloadQuarantine),
           desired: model.desiredEnabled(.downloadQuarantine),
           mutable: true,
           busy: model.isBusy,
           onToggle: { model.handleToggle(.downloadQuarantine, enabled: $0) }
         )
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-    }
-  }
-
-  private var enforcedControls: some View {
-    GroupBox {
-      VStack(alignment: .leading, spacing: 16) {
-        Text("Listed But Not Normally Disableable")
-          .font(.headline)
+        Divider()
         if let status = model.status {
           ReadOnlyProtectionRow(
-            title: "Kernel Extension User Consent",
-            summary: "macOS still requires special consent before loading older kernel extensions.",
+            title: "Kernel Extension Consent",
+            badges: ["Recommended On", "Not Here"],
             detail: status.kernelExtensionUserConsent.restriction,
             enabled: status.kernelExtensionUserConsent.enabled
           )
           Divider()
           ReadOnlyProtectionRow(
-            title: "XProtect and Revocation Enforcement",
-            summary: "Malware signature blocking, notarization revocation, and adjacent background enforcement stay under Apple’s control.",
+            title: "XProtect and Revocation",
+            badges: ["Recommended On", "Not Here"],
             detail: status.xprotectAndRevocation.restriction,
             enabled: status.xprotectAndRevocation.enabled
           )
@@ -441,29 +405,42 @@ private struct RootView: View {
     }
   }
 
-  private var persistenceSection: some View {
+  private var gatekeeperSection: some View {
+    GroupBox {
+      VStack(alignment: .leading, spacing: 16) {
+        Text("Gatekeeper")
+          .font(.headline)
+        ProtectionToggleRow(
+          title: "Assessments",
+          badges: ["Admin"],
+          enabled: model.displayedEnabled(.gatekeeperAssessments),
+          desired: model.desiredEnabled(.gatekeeperAssessments),
+          modeLabel: model.status?.gatekeeperAssessments.modeLabel,
+          mutable: true,
+          busy: model.isBusy,
+          onToggle: { model.handleToggle(.gatekeeperAssessments, enabled: $0) }
+        )
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
+  private var guardianSection: some View {
     GroupBox {
       VStack(alignment: .leading, spacing: 12) {
-        Text("Persistence")
+        Text("Guardian")
           .font(.headline)
         if let status = model.status {
-          Text(status.guardian.installed
-               ? "AppleGate can keep re-applying your chosen settings because the launchd guardian is installed."
-               : "The launchd guardian is not installed yet. Changes can still apply now, but they are not guaranteed to survive later system reversion until the guardian is installed.")
-            .fixedSize(horizontal: false, vertical: true)
           HStack(spacing: 10) {
-            Button("Reveal Desired State File") {
-              model.revealDesiredStateFile()
-            }
-            Button("Install Guardian Now") {
+            GuardianBadge(installed: status.guardian.installed, loaded: status.guardian.loaded)
+            Button(status.guardian.installed ? "Repair" : "Install") {
               model.installGuardian()
             }
             .disabled(model.isBusy)
+            Button("Reveal State File") {
+              model.revealDesiredStateFile()
+            }
           }
-          Text("Desired state: \(status.desiredFile)")
-            .font(.system(size: 11, design: .monospaced))
-            .foregroundStyle(.secondary)
-            .textSelection(.enabled)
         } else {
           ProgressView()
         }
@@ -478,8 +455,6 @@ private struct RootView: View {
         HStack(spacing: 8) {
           ProgressView()
             .controlSize(.small)
-          Text("Refreshing macOS policy state...")
-            .foregroundStyle(.secondary)
         }
       }
       if !model.message.isEmpty {
@@ -497,9 +472,9 @@ private struct RootView: View {
   private func warningText(for key: ProtectionKey) -> String {
     switch key {
     case .gatekeeperAssessments:
-      return "Turning this off removes the main launch-time authorization barrier for unsigned and unnotarized software. The upside is mostly fewer false blocks and fewer insulting trash prompts. The security benefit you give up is that macOS stops doing its normal trust check before launch."
+      return "Disables Gatekeeper launch checks."
     case .downloadQuarantine:
-      return "Turning this off stops future downloads from being tagged for first-run warnings and related scrutiny. The upside is mostly less friction. The protection you give up is that macOS loses a common signal it uses to decide that a file came from an external download source."
+      return "Stops tagging future downloads for warnings."
     }
   }
 }
@@ -520,8 +495,6 @@ private struct GuardianBadge: View {
 
 private struct ProtectionToggleRow: View {
   var title: String
-  var summary: String
-  var detail: String
   var badges: [String]
   var enabled: Bool
   var desired: Bool
@@ -545,11 +518,6 @@ private struct ProtectionToggleRow: View {
               .clipShape(Capsule())
           }
         }
-        Text(summary)
-          .fixedSize(horizontal: false, vertical: true)
-        Text(detail)
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
         Text(statusLine)
           .font(.system(size: 11, design: .monospaced))
           .foregroundStyle(.secondary)
@@ -564,15 +532,15 @@ private struct ProtectionToggleRow: View {
 
   private var statusLine: String {
     if let modeLabel, !modeLabel.isEmpty {
-      return "Live state: \(enabled ? "On" : "Off") • Desired state: \(desired ? "On" : "Off") • Allow applications from: \(modeLabel)"
+      return "Live \(enabled ? "On" : "Off") • Want \(desired ? "On" : "Off") • \(modeLabel)"
     }
-    return "Live state: \(enabled ? "On" : "Off") • Desired state: \(desired ? "On" : "Off")"
+    return "Live \(enabled ? "On" : "Off") • Want \(desired ? "On" : "Off")"
   }
 }
 
 private struct ReadOnlyProtectionRow: View {
   var title: String
-  var summary: String
+  var badges: [String]
   var detail: String
   var enabled: Bool
 
@@ -582,25 +550,19 @@ private struct ReadOnlyProtectionRow: View {
         HStack(spacing: 8) {
           Text(title)
             .font(.title3.weight(.semibold))
-          Text("Recommended On")
-            .font(.system(size: 11, weight: .medium))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Color.secondary.opacity(0.12))
-            .clipShape(Capsule())
-          Text("Not Here")
-            .font(.system(size: 11, weight: .medium))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Color.secondary.opacity(0.12))
-            .clipShape(Capsule())
+          ForEach(badges, id: \.self) { badge in
+            Text(badge)
+              .font(.system(size: 11, weight: .medium))
+              .padding(.horizontal, 8)
+              .padding(.vertical, 3)
+              .background(Color.secondary.opacity(0.12))
+              .clipShape(Capsule())
+          }
         }
-        Text(summary)
-          .fixedSize(horizontal: false, vertical: true)
         Text(detail)
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
-        Text("Live state: \(enabled ? "On" : "Off")")
+        Text("Live \(enabled ? "On" : "Off")")
           .font(.system(size: 11, design: .monospaced))
           .foregroundStyle(.secondary)
       }
