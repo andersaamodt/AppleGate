@@ -202,11 +202,11 @@ status_json() {
   printf '"guardian":{"installed":%s,"loaded":%s},' \
     "$( [ "$installed" = 1 ] && printf true || printf false )" \
     "$( [ "$loaded" = 1 ] && printf true || printf false )"
-  printf '"gatekeeper_assessments":{"desired":%s,"enabled":%s,"recommended_on":true,"mutable":true,"mode_label":%s},' \
+  printf '"gatekeeper_assessments":{"desired":%s,"enabled":%s,"recommended_on":false,"mutable":true,"mode_label":%s},' \
     "$( [ "$gatekeeper_desired" = 1 ] && printf true || printf false )" \
     "$( [ "$gatekeeper_now" = 1 ] && printf true || printf false )" \
     "$(json_string "$gatekeeper_label")"
-  printf '"download_quarantine":{"desired":%s,"enabled":%s,"recommended_on":true,"mutable":true},' \
+  printf '"download_quarantine":{"desired":%s,"enabled":%s,"recommended_on":false,"mutable":true},' \
     "$( [ "$quarantine_desired" = 1 ] && printf true || printf false )" \
     "$( [ "$quarantine_now" = 1 ] && printf true || printf false )"
   printf '"kernel_extension_user_consent":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"Recovery OS only"},' \
