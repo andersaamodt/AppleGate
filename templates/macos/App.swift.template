@@ -469,7 +469,7 @@ private struct RootView: View {
         if let status = model.status {
           ReadOnlyProtectionRow(
             statement: "**Background Task Management** asks before apps add login or background items.",
-            badges: ["Recommended On", "Built In"],
+            badges: ["Recommended", "Built In"],
             detail: status.backgroundTaskManagement.restriction,
             statusLabel: status.backgroundTaskManagement.statusLabel,
             enabled: status.backgroundTaskManagement.enabled
@@ -477,7 +477,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**Transparency, Consent, and Control (TCC)** asks before apps get access to files, camera, microphone, Accessibility, Automation, and similar powers.",
-            badges: ["Recommended On", "Per App"],
+            badges: ["Recommended", "Per App"],
             detail: status.tcc.restriction,
             statusLabel: status.tcc.statusLabel,
             enabled: status.tcc.enabled
@@ -485,7 +485,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**App Sandbox** limits what sandboxed apps can access.",
-            badges: ["Recommended On", "Per App"],
+            badges: ["Recommended", "Per App"],
             detail: status.appSandbox.restriction,
             statusLabel: status.appSandbox.statusLabel,
             enabled: status.appSandbox.enabled
@@ -493,7 +493,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**Library Validation** blocks hardened apps from loading unsigned libraries.",
-            badges: ["Recommended On", "Per App"],
+            badges: ["Recommended", "Per App"],
             detail: status.libraryValidation.restriction,
             statusLabel: status.libraryValidation.statusLabel,
             enabled: status.libraryValidation.enabled
@@ -501,7 +501,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**Mandatory App Code Signing** requires signed code for many protected app capabilities.",
-            badges: ["Recommended On", "Built In"],
+            badges: ["Recommended", "Built In"],
             detail: status.mandatoryCodeSigning.restriction,
             statusLabel: status.mandatoryCodeSigning.statusLabel,
             enabled: status.mandatoryCodeSigning.enabled
@@ -509,7 +509,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**AMFI** enforces code-signing rules in the kernel.",
-            badges: ["Recommended On", "Built In"],
+            badges: ["Recommended", "Built In"],
             detail: status.amfi.restriction,
             statusLabel: status.amfi.statusLabel,
             enabled: status.amfi.enabled
@@ -517,7 +517,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**XProtect** blocks known malware.",
-            badges: ["Recommended On", "Built In"],
+            badges: ["Recommended", "Built In"],
             detail: status.xprotect.restriction,
             statusLabel: status.xprotect.statusLabel,
             enabled: status.xprotect.enabled
@@ -525,7 +525,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**XProtect Remediator** removes known malware in the background.",
-            badges: ["Recommended On", "Built In"],
+            badges: ["Recommended", "Built In"],
             detail: status.xprotectRemediator.restriction,
             statusLabel: status.xprotectRemediator.statusLabel,
             enabled: status.xprotectRemediator.enabled
@@ -533,7 +533,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**System Integrity Protection** prevents even root from changing protected system areas.",
-            badges: ["Recommended On", "Recovery OS"],
+            badges: ["Recommended", "Recovery OS"],
             detail: status.systemIntegrityProtection.restriction,
             statusLabel: status.systemIntegrityProtection.statusLabel,
             enabled: status.systemIntegrityProtection.enabled
@@ -541,7 +541,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**Sealed System Volume** cryptographically seals the system partition.",
-            badges: ["Recommended On", "Recovery OS"],
+            badges: ["Recommended", "Recovery OS"],
             detail: status.sealedSystemVolume.restriction,
             statusLabel: status.sealedSystemVolume.statusLabel,
             enabled: status.sealedSystemVolume.enabled
@@ -549,7 +549,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**Lockdown Mode** imposes extreme restrictions for people at high risk of targeted attack.",
-            badges: ["Recommended On", "Unknown"],
+            badges: ["Recommended", "Unknown"],
             detail: status.lockdownMode.restriction,
             statusLabel: status.lockdownMode.statusLabel,
             enabled: status.lockdownMode.enabled
@@ -590,7 +590,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**Kernel Extension User Consent** blocks older kernel extensions until you approve them.",
-            badges: ["Recommended On", "System Flow"],
+            badges: ["Recommended", "System Flow"],
             detail: status.kernelExtensionUserConsent.restriction,
             statusLabel: status.kernelExtensionUserConsent.statusLabel,
             enabled: status.kernelExtensionUserConsent.enabled
@@ -598,7 +598,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**Gatekeeper Revocation Checks** can block apps whose signing or notarization has later been revoked.",
-            badges: ["Recommended On", "Built In"],
+            badges: ["Recommended", "Built In"],
             detail: status.xprotectAndRevocation.restriction,
             statusLabel: status.xprotectAndRevocation.statusLabel,
             enabled: status.xprotectAndRevocation.enabled
@@ -708,13 +708,21 @@ private struct ProtectionToggleRow: View {
   var busy: Bool
   var onToggle: (Bool) -> Void
 
+  private var recommended: Bool {
+    badges.contains("Recommended")
+  }
+
+  private var leadingBadges: [String] {
+    badges.filter { $0 != "Recommended" }
+  }
+
   var body: some View {
     HStack(alignment: .top, spacing: 18) {
       VStack(alignment: .leading, spacing: 8) {
         HStack(spacing: 8) {
           Text(.init(statement))
             .fixedSize(horizontal: false, vertical: true)
-          ForEach(badges, id: \.self) { badge in
+          ForEach(leadingBadges, id: \.self) { badge in
             Text(badge)
               .font(.system(size: 11, weight: .medium))
               .padding(.horizontal, 8)
@@ -729,6 +737,9 @@ private struct ProtectionToggleRow: View {
       }
       Spacer(minLength: 16)
       HStack(spacing: 8) {
+        if recommended {
+          StatusPill(text: "Recommended")
+        }
         if liveEnabled != desiredEnabled {
           StatusPill(text: "Live \(liveEnabled ? "On" : "Off")")
         }
@@ -751,13 +762,21 @@ private struct ReadOnlyProtectionRow: View {
   var statusLabel: String?
   var enabled: Bool
 
+  private var recommended: Bool {
+    badges.contains("Recommended")
+  }
+
+  private var leadingBadges: [String] {
+    badges.filter { $0 != "Recommended" }
+  }
+
   var body: some View {
     HStack(alignment: .top, spacing: 18) {
       VStack(alignment: .leading, spacing: 8) {
         HStack(spacing: 8) {
           Text(.init(statement))
             .fixedSize(horizontal: false, vertical: true)
-          ForEach(badges, id: \.self) { badge in
+          ForEach(leadingBadges, id: \.self) { badge in
             Text(badge)
               .font(.system(size: 11, weight: .medium))
               .padding(.horizontal, 8)
@@ -771,7 +790,12 @@ private struct ReadOnlyProtectionRow: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       Spacer(minLength: 16)
-      StatusPill(text: statusLabel ?? (enabled ? "On" : "Off"))
+      HStack(spacing: 8) {
+        if recommended {
+          StatusPill(text: "Recommended")
+        }
+        StatusPill(text: statusLabel ?? (enabled ? "On" : "Off"))
+      }
     }
   }
 }
