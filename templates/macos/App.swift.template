@@ -297,6 +297,7 @@ struct AppleGateApp: App {
           await model.loadStatus()
         }
     }
+    .windowStyle(.hiddenTitleBar)
     .windowResizability(.contentSize)
     .commands {
       CommandGroup(replacing: .appInfo) {
@@ -348,14 +349,10 @@ private struct RootView: View {
 
   private var header: some View {
     VStack(alignment: .leading, spacing: 10) {
-      HStack(alignment: .firstTextBaseline, spacing: 12) {
-        Text("AppleGate")
-          .font(.system(size: 28, weight: .semibold))
-        if let status = model.status {
-          GuardianBadge(installed: status.guardian.installed, loaded: status.guardian.loaded)
-        }
+      if let status = model.status {
+        GuardianBadge(installed: status.guardian.installed, loaded: status.guardian.loaded)
       }
-      Text("Turn off the macOS execution gates you do not want, and keep them from quietly turning themselves back on after a reboot or system update.")
+      Text("Turn off authoritarian macOS software gatekeeping features, permanently.")
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
       HStack(spacing: 10) {
