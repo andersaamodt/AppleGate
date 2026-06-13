@@ -446,7 +446,7 @@ private struct RootView: View {
           .font(.headline)
         ProtectionToggleRow(
           statement: "**Download Quarantine** tags downloaded files so macOS can warn before opening them.",
-          badges: ["User"],
+          badges: [],
           liveEnabled: model.liveEnabled(.downloadQuarantine),
           desiredEnabled: model.displayedDesired(.downloadQuarantine),
           detail: "User setting. AppleGate can change and guard this here.",
@@ -477,7 +477,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**Transparency, Consent, and Control (TCC)** asks before apps get access to files, camera, microphone, Accessibility, Automation, and similar powers.",
-            badges: ["Recommended", "Per App"],
+            badges: ["Recommended"],
             detail: status.tcc.restriction,
             statusLabel: status.tcc.statusLabel,
             enabled: status.tcc.enabled
@@ -485,7 +485,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**App Sandbox** limits what sandboxed apps can access.",
-            badges: ["Recommended", "Per App"],
+            badges: ["Recommended"],
             detail: status.appSandbox.restriction,
             statusLabel: status.appSandbox.statusLabel,
             enabled: status.appSandbox.enabled
@@ -493,7 +493,7 @@ private struct RootView: View {
           Divider()
           ReadOnlyProtectionRow(
             statement: "**Library Validation** blocks hardened apps from loading unsigned libraries.",
-            badges: ["Recommended", "Per App"],
+            badges: ["Recommended"],
             detail: status.libraryValidation.restriction,
             statusLabel: status.libraryValidation.statusLabel,
             enabled: status.libraryValidation.enabled
