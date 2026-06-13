@@ -380,6 +380,7 @@ struct AppleGateApp: App {
 
 private struct RootView: View {
   @EnvironmentObject private var model: AppModel
+  @State private var hasConfiguredWindow = false
 
   var body: some View {
     ScrollView(.vertical) {
@@ -393,7 +394,16 @@ private struct RootView: View {
       .frame(maxWidth: .infinity, alignment: .topLeading)
     }
     .scrollIndicators(.visible)
-    .frame(minWidth: 860, minHeight: 820, alignment: .topLeading)
+    .frame(minWidth: 860, alignment: .topLeading)
+    .background(
+      WindowAccessor { window in
+        guard !hasConfiguredWindow else { return }
+        hasConfiguredWindow = true
+        DispatchQueue.main.async {
+          sizeWindowToFitContent(window)
+        }
+      }
+    )
     .alert("Disable protection?", isPresented: pendingConfirmationBinding, presenting: model.pendingConfirmation) { pending in
       Button("Turn It Off", role: .destructive) {
         model.confirmPendingToggle()
@@ -639,6 +649,22 @@ private struct RootView: View {
       return "Stops Apple from pushing background security configuration updates."
     }
   }
+
+  private func sizeWindowToFitContent(_ window: NSWindow) {
+    let visibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? window.frame
+    let contentFrame = window.contentRect(forFrameRect: window.frame)
+    let chromeWidth = window.frame.width - contentFrame.width
+    let chromeHeight = window.frame.height - contentFrame.height
+    let fittingSize = window.contentView?.fittingSize ?? .zero
+
+    let maxContentWidth = max(860, visibleFrame.width - chromeWidth - 24)
+    let maxContentHeight = max(520, visibleFrame.height - chromeHeight - 24)
+    let targetContentWidth = min(max(860, fittingSize.width), maxContentWidth)
+    let targetContentHeight = min(max(520, fittingSize.height), maxContentHeight)
+
+    window.setContentSize(NSSize(width: targetContentWidth, height: targetContentHeight))
+    window.minSize = NSSize(width: 860 + chromeWidth, height: min(520 + chromeHeight, visibleFrame.height))
+  }
 }
 
 private struct GuardianBadge: View {
@@ -744,5 +770,27 @@ private struct StatusPill: View {
       .padding(.vertical, 6)
       .background(Color.secondary.opacity(0.12))
       .clipShape(Capsule())
+  }
+}
+
+private struct WindowAccessor: NSViewRepresentable {
+  var onResolve: (NSWindow) -> Void
+
+  func makeNSView(context: Context) -> NSView {
+    let view = NSView(frame: .zero)
+    DispatchQueue.main.async {
+      if let window = view.window {
+        onResolve(window)
+      }
+    }
+    return view
+  }
+
+  func updateNSView(_ nsView: NSView, context: Context) {
+    DispatchQueue.main.async {
+      if let window = nsView.window {
+        onResolve(window)
+      }
+    }
   }
 }
