@@ -77,6 +77,8 @@ struct PendingConfirmation: Identifiable {
 
 @MainActor
 final class AppModel: ObservableObject {
+  private let refreshIntervalNanoseconds: UInt64 = 3_000_000_000
+  private var autoRefreshTask: Task<Void, Never>?
   @Published var status: BackendStatus?
   @Published var isLoading = false
   @Published var isBusy = false
@@ -97,6 +99,29 @@ final class AppModel: ObservableObject {
     } catch {
       errorMessage = error.localizedDescription
     }
+  }
+
+  func startAutoRefresh() {
+    guard autoRefreshTask == nil else { return }
+    let refreshIntervalNanoseconds = refreshIntervalNanoseconds
+    autoRefreshTask = Task { [weak self] in
+      guard let self else { return }
+      await self.loadStatus()
+      while !Task.isCancelled {
+        try? await Task.sleep(nanoseconds: refreshIntervalNanoseconds)
+        guard !Task.isCancelled else { break }
+        let isBusy = await MainActor.run { self.isBusy }
+        if isBusy {
+          continue
+        }
+        await self.loadStatus()
+      }
+    }
+  }
+
+  func stopAutoRefresh() {
+    autoRefreshTask?.cancel()
+    autoRefreshTask = nil
   }
 
   func displayedEnabled(_ key: ProtectionKey) -> Bool {
@@ -158,11 +183,6 @@ final class AppModel: ObservableObject {
       await ensureGuardianInstalled(applyNow: true)
       await loadStatus()
     }
-  }
-
-  func revealStateFolder() {
-    guard let status else { return }
-    NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: status.appHome)
   }
 
   func revealDesiredStateFile() {
@@ -302,7 +322,10 @@ struct AppleGateApp: App {
       RootView()
         .environmentObject(model)
         .task {
-          await model.loadStatus()
+          model.startAutoRefresh()
+        }
+        .onDisappear {
+          model.stopAutoRefresh()
         }
     }
     .windowStyle(.hiddenTitleBar)
@@ -323,7 +346,6 @@ private struct RootView: View {
   var body: some View {
     ScrollView(.vertical) {
       VStack(alignment: .leading, spacing: 18) {
-        header
         macOSControls
         gatekeeperSection
         guardianSection
@@ -353,19 +375,6 @@ private struct RootView: View {
         }
       }
     )
-  }
-
-  private var header: some View {
-    HStack(spacing: 10) {
-      Button("Reload") {
-        Task { await model.loadStatus() }
-      }
-      .disabled(model.isLoading || model.isBusy)
-      Button("Reveal State Folder") {
-        model.revealStateFolder()
-      }
-      .disabled(model.status == nil)
-    }
   }
 
   private var macOSControls: some View {
