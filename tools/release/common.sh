@@ -11,3 +11,14 @@ applegate_version() {
   printf '%s\n' '0.0.0'
 }
 
+applegate_packaging_state_root() {
+  printf '%s\n' "${APPLEGATE_BUILD_STATE_ROOT:-${XDG_STATE_HOME:-$HOME/.local/state}/applegate}"
+}
+
+applegate_packaging_dist_dir() {
+  printf '%s\n' "${APPLEGATE_DIST_DIR:-$(applegate_packaging_state_root)/dist}"
+}
+
+applegate_packaging_scratch_dir() {
+  printf '%s\n' "${APPLEGATE_SWIFTPM_SCRATCH:-$(applegate_packaging_state_root)/build/swiftpm}"
+}

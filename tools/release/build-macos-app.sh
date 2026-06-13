@@ -7,10 +7,10 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
 ROOT_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd -P)
 . "$SCRIPT_DIR/common.sh"
 
-out_dir=${1-"$ROOT_DIR/dist"}
+out_dir=${1-$(applegate_packaging_dist_dir)}
 version=$(applegate_version "$ROOT_DIR")
 app_name="AppleGate.app"
-scratch_path=${APPLEGATE_SWIFTPM_SCRATCH:-"$ROOT_DIR/generated/macos/.build-local"}
+scratch_path=$(applegate_packaging_scratch_dir)
 
 mkdir -p "$out_dir"
 out_dir=$(CDPATH= cd -- "$out_dir" && pwd -P)
