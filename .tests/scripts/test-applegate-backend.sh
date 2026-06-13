@@ -10,9 +10,16 @@ tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/applegate-backend-test.XXXXXX")
 trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
 
 mkdir -p "$tmpdir/home"
+cat > "$tmpdir/systempolicy-prefs.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>enabled</key><string>no</string>
+</dict></plist>
+EOF
 
 export HOME="$tmpdir/home"
-export APPLEGATE_TEST_SPCTL_STATUS="assessments enabled"
+export APPLEGATE_SYSTEMPOLICY_PREFS="$tmpdir/systempolicy-prefs.plist"
 export APPLEGATE_TEST_KEXT_STATUS="Kernel Extension User Consent: ENABLED"
 export APPLEGATE_TEST_QUARANTINE_CURRENT=1
 export APPLEGATE_TEST_GUARDIAN_INSTALLED=0
@@ -20,7 +27,7 @@ export APPLEGATE_TEST_GUARDIAN_LOADED=0
 export APPLEGATE_TEST_APPLY_LOCAL_LOG="$tmpdir/apply-local.log"
 
 status_json=$(sh "$project_dir/scripts/applegate-backend.sh" status-json)
-printf '%s\n' "$status_json" | grep '"gatekeeper_assessments":{"desired":true,"enabled":true'
+printf '%s\n' "$status_json" | grep '"gatekeeper_assessments":{"desired":true,"enabled":false,"recommended_on":true,"mutable":true,"mode_label":"Anywhere"}'
 printf '%s\n' "$status_json" | grep '"guardian":{"installed":false,"loaded":false}'
 
 sh "$project_dir/scripts/applegate-backend.sh" set-desired gatekeeper_assessments false >/dev/null

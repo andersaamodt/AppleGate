@@ -25,10 +25,13 @@ spctl_cmd=${APPLEGATE_SPCTL:-/usr/sbin/spctl}
 defaults_cmd=${APPLEGATE_DEFAULTS:-/usr/bin/defaults}
 launchctl_cmd=${APPLEGATE_LAUNCHCTL:-/bin/launchctl}
 sudo_cmd=${APPLEGATE_SUDO:-/usr/bin/sudo}
+plutil_cmd=${APPLEGATE_PLUTIL:-/usr/bin/plutil}
+plistbuddy_cmd=${APPLEGATE_PLISTBUDDY:-/usr/libexec/PlistBuddy}
 guardian_label=com.applegate.guardian
 installed_script="$system_root/applegate-guardian.sh"
 plist_path="$launchd_dir/$guardian_label.plist"
 log_path="$system_root/guardian.log"
+systempolicy_prefs=${APPLEGATE_SYSTEMPOLICY_PREFS:-/var/db/SystemPolicyConfiguration/SystemPolicy-prefs.plist}
 
 timestamp() {
   date '+%Y-%m-%d %H:%M:%S'
@@ -139,6 +142,22 @@ apply_quarantine_pref() {
   fi
 }
 
+set_systempolicy_enabled() {
+  enabled=$1
+  if [ -n "${APPLEGATE_TEST_LOG:-}" ]; then
+    printf 'systempolicy enabled=%s\n' "$enabled" >> "$APPLEGATE_TEST_LOG"
+  fi
+  if [ "${APPLEGATE_TEST_SKIP_SYSTEMPOLICY_PREFS:-0}" = 1 ]; then
+    return 0
+  fi
+  if [ ! -f "$systempolicy_prefs" ]; then
+    "$plutil_cmd" -create xml1 "$systempolicy_prefs" >/dev/null 2>&1 || true
+  fi
+  "$plutil_cmd" -replace enabled -string "$enabled" "$systempolicy_prefs" >/dev/null 2>&1 \
+    || "$plistbuddy_cmd" -c "Set :enabled $enabled" "$systempolicy_prefs" >/dev/null 2>&1 \
+    || "$plistbuddy_cmd" -c "Add :enabled string $enabled" "$systempolicy_prefs" >/dev/null 2>&1
+}
+
 apply_desired_state() {
   target_user=$1
   target_uid=$2
@@ -152,11 +171,13 @@ apply_desired_state() {
     if [ "${APPLEGATE_TEST_SKIP_SPCTL:-0}" != 1 ]; then
       "$spctl_cmd" --global-enable >/dev/null 2>&1 || log_line "failed gatekeeper enable for user=$target_user uid=$target_uid"
     fi
+    set_systempolicy_enabled yes || log_line "failed system policy prefs enable for user=$target_user uid=$target_uid"
   else
     record_test_command "spctl --global-disable"
     if [ "${APPLEGATE_TEST_SKIP_SPCTL:-0}" != 1 ]; then
       "$spctl_cmd" --global-disable >/dev/null 2>&1 || log_line "failed gatekeeper disable for user=$target_user uid=$target_uid"
     fi
+    set_systempolicy_enabled no || log_line "failed system policy prefs disable for user=$target_user uid=$target_uid"
   fi
 
   if apply_quarantine_pref "$target_user" "$target_home" "$quarantine_desired" >/dev/null 2>&1; then

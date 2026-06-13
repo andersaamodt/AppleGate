@@ -10,6 +10,13 @@ tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/applegate-guardian-test.XXXXXX")
 trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
 
 mkdir -p "$tmpdir/home/applegate/config" "$tmpdir/launchd"
+cat > "$tmpdir/systempolicy-prefs.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>enabled</key><string>yes</string>
+</dict></plist>
+EOF
 
 cat > "$tmpdir/home/applegate/config/desired-state.env" <<'EOF'
 gatekeeper_assessments=0
@@ -19,6 +26,7 @@ EOF
 export APPLEGATE_TEST_LOG="$tmpdir/stub.log"
 export APPLEGATE_SYSTEM_ROOT="$tmpdir/system-root"
 export APPLEGATE_LAUNCHD_DIR="$tmpdir/launchd"
+export APPLEGATE_SYSTEMPOLICY_PREFS="$tmpdir/systempolicy-prefs.plist"
 export APPLEGATE_TEST_SKIP_LAUNCHCTL=1
 export APPLEGATE_TEST_SKIP_SPCTL=1
 export APPLEGATE_TEST_SKIP_DEFAULTS=1
@@ -32,6 +40,8 @@ grep "$tmpdir/home" "$tmpdir/launchd/com.applegate.guardian.plist"
 
 sh "$project_dir/scripts/applegate-guardian.sh" --apply-now anderson 501 "$tmpdir/home" >/dev/null
 grep 'spctl --global-disable' "$APPLEGATE_TEST_LOG"
+grep 'systempolicy enabled=no' "$APPLEGATE_TEST_LOG"
 grep 'defaults write com.apple.LaunchServices LSQuarantine -bool false' "$APPLEGATE_TEST_LOG"
+plutil -extract enabled raw -o - "$APPLEGATE_SYSTEMPOLICY_PREFS" | grep '^no$'
 
 printf '%s\n' "ok"

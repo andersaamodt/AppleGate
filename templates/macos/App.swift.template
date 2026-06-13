@@ -22,12 +22,14 @@ struct MutableProtectionStatus: Decodable {
   var enabled: Bool
   var recommendedOn: Bool
   var mutable: Bool
+  var modeLabel: String?
 
   enum CodingKeys: String, CodingKey {
     case desired
     case enabled
     case recommendedOn = "recommended_on"
     case mutable
+    case modeLabel = "mode_label"
   }
 }
 
@@ -377,10 +379,11 @@ private struct RootView: View {
         ProtectionToggleRow(
           title: "Gatekeeper Assessments",
           summary: "Controls whether macOS security assessment blocks running unauthorized apps and packages.",
-          detail: "This is the primary switch behind the familiar 'can’t be opened' and 'developer cannot be verified' execution gate.",
+          detail: "This is the primary switch behind the familiar 'can’t be opened' and 'developer cannot be verified' execution gate. AppleGate also writes the root System Policy preference that backs the System Settings 'Allow applications from' dropdown, so it can bypass that GUI step instead of depending on it.",
           badges: ["Recommended On", "Admin Required"],
           enabled: model.displayedEnabled(.gatekeeperAssessments),
           desired: model.desiredEnabled(.gatekeeperAssessments),
+          modeLabel: model.status?.gatekeeperAssessments.modeLabel,
           mutable: true,
           busy: model.isBusy,
           onToggle: { model.handleToggle(.gatekeeperAssessments, enabled: $0) }
@@ -513,6 +516,7 @@ private struct ProtectionToggleRow: View {
   var badges: [String]
   var enabled: Bool
   var desired: Bool
+  var modeLabel: String?
   var mutable: Bool
   var busy: Bool
   var onToggle: (Bool) -> Void
@@ -537,7 +541,7 @@ private struct ProtectionToggleRow: View {
         Text(detail)
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
-        Text("Live state: \(enabled ? "On" : "Off") • Desired state: \(desired ? "On" : "Off")")
+        Text(statusLine)
           .font(.system(size: 11, design: .monospaced))
           .foregroundStyle(.secondary)
       }
@@ -547,6 +551,13 @@ private struct ProtectionToggleRow: View {
         .disabled(!mutable || busy)
         .toggleStyle(.switch)
     }
+  }
+
+  private var statusLine: String {
+    if let modeLabel, !modeLabel.isEmpty {
+      return "Live state: \(enabled ? "On" : "Off") • Desired state: \(desired ? "On" : "Off") • Allow applications from: \(modeLabel)"
+    }
+    return "Live state: \(enabled ? "On" : "Off") • Desired state: \(desired ? "On" : "Off")"
   }
 }
 

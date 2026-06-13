@@ -36,6 +36,7 @@ launchctl_cmd=${APPLEGATE_LAUNCHCTL:-/bin/launchctl}
 guardian_label=com.applegate.guardian
 guardian_plist=/Library/LaunchDaemons/$guardian_label.plist
 guardian_script="/Library/Application Support/AppleGate/applegate-guardian.sh"
+systempolicy_prefs=${APPLEGATE_SYSTEMPOLICY_PREFS:-/var/db/SystemPolicyConfiguration/SystemPolicy-prefs.plist}
 
 bool_value() {
   case ${1-} in
@@ -98,14 +99,35 @@ defaults_bool() {
 gatekeeper_current() {
   if [ -n "${APPLEGATE_TEST_SPCTL_STATUS:-}" ]; then
     output=$APPLEGATE_TEST_SPCTL_STATUS
-  else
-    output=$("$spctl_cmd" --status 2>/dev/null || true)
+    case $output in
+      *enabled*) printf '1\n' ;;
+      *disabled*) printf '0\n' ;;
+      *) printf '1\n' ;;
+    esac
+    return 0
   fi
+  if [ -f "$systempolicy_prefs" ]; then
+    prefs_enabled=$(plutil -extract enabled raw -o - "$systempolicy_prefs" 2>/dev/null || true)
+    case $prefs_enabled in
+      yes|true|1) printf '1\n'; return 0 ;;
+      no|false|0) printf '0\n'; return 0 ;;
+    esac
+  fi
+  output=$("$spctl_cmd" --status 2>/dev/null || true)
   case $output in
     *enabled*) printf '1\n' ;;
     *disabled*) printf '0\n' ;;
     *) printf '1\n' ;;
   esac
+}
+
+gatekeeper_dropdown_label() {
+  enabled=$1
+  if [ "$enabled" = 1 ]; then
+    printf '%s\n' "App Store & Known Developers"
+  else
+    printf '%s\n' "Anywhere"
+  fi
 }
 
 quarantine_current() {
@@ -171,6 +193,7 @@ status_json() {
   quarantine_desired=$(desired_bool download_quarantine 1)
   installed=$(guardian_installed)
   loaded=$(guardian_loaded)
+  gatekeeper_label=$(gatekeeper_dropdown_label "$gatekeeper_now")
 
   printf '{'
   printf '"success":true,'
@@ -179,9 +202,10 @@ status_json() {
   printf '"guardian":{"installed":%s,"loaded":%s},' \
     "$( [ "$installed" = 1 ] && printf true || printf false )" \
     "$( [ "$loaded" = 1 ] && printf true || printf false )"
-  printf '"gatekeeper_assessments":{"desired":%s,"enabled":%s,"recommended_on":true,"mutable":true},' \
+  printf '"gatekeeper_assessments":{"desired":%s,"enabled":%s,"recommended_on":true,"mutable":true,"mode_label":%s},' \
     "$( [ "$gatekeeper_desired" = 1 ] && printf true || printf false )" \
-    "$( [ "$gatekeeper_now" = 1 ] && printf true || printf false )"
+    "$( [ "$gatekeeper_now" = 1 ] && printf true || printf false )" \
+    "$(json_string "$gatekeeper_label")"
   printf '"download_quarantine":{"desired":%s,"enabled":%s,"recommended_on":true,"mutable":true},' \
     "$( [ "$quarantine_desired" = 1 ] && printf true || printf false )" \
     "$( [ "$quarantine_now" = 1 ] && printf true || printf false )"

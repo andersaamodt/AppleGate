@@ -9,6 +9,7 @@ AppleGate is a macOS-native preferences app for turning off Apple's execution ga
 - Marks protections that are recommended to leave enabled.
 - Explains which protections cannot be disabled from a normal running macOS system.
 - Installs a launchd guardian so your chosen settings are re-applied after boot and after macOS changes them.
+- Writes the root System Policy preference that backs the System Settings "Allow applications from" control, so it does not have to rely on that GUI step alone.
 
 ## Project shape
 
@@ -25,4 +26,3 @@ sh tools/release/build-macos-app.sh
 ```
 
 The app is macOS-only by design.
-
