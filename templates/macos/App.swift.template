@@ -23,14 +23,18 @@ struct MutableProtectionStatus: Decodable {
   var enabled: Bool
   var recommendedOn: Bool
   var mutable: Bool
+  var restriction: String?
   var modeLabel: String?
+  var statusLabel: String?
 
   enum CodingKeys: String, CodingKey {
     case desired
     case enabled
     case recommendedOn = "recommended_on"
     case mutable
+    case restriction
     case modeLabel = "mode_label"
+    case statusLabel = "status_label"
   }
 }
 
@@ -57,11 +61,10 @@ struct BackendStatus: Decodable {
   var guardian: GuardianStatus
   var gatekeeperAssessments: MutableProtectionStatus
   var downloadQuarantine: MutableProtectionStatus
-  var backgroundSecurityUpdatesToggle: MutableProtectionStatus
+  var backgroundSecurityUpdates: MutableProtectionStatus
   var notarization: ReadOnlyProtectionStatus
   var xprotect: ReadOnlyProtectionStatus
   var xprotectRemediator: ReadOnlyProtectionStatus
-  var backgroundSecurityUpdates: ReadOnlyProtectionStatus
   var tcc: ReadOnlyProtectionStatus
   var appSandbox: ReadOnlyProtectionStatus
   var libraryValidation: ReadOnlyProtectionStatus
@@ -81,11 +84,10 @@ struct BackendStatus: Decodable {
     case guardian
     case gatekeeperAssessments = "gatekeeper_assessments"
     case downloadQuarantine = "download_quarantine"
-    case backgroundSecurityUpdatesToggle = "background_security_updates"
+    case backgroundSecurityUpdates = "background_security_updates"
     case notarization
     case xprotect
     case xprotectRemediator = "xprotect_remediator"
-    case backgroundSecurityUpdates = "background_security_updates"
     case tcc
     case appSandbox = "app_sandbox"
     case libraryValidation = "library_validation"
@@ -163,7 +165,7 @@ final class AppModel: ObservableObject {
     case .downloadQuarantine:
       return status.downloadQuarantine.enabled
     case .backgroundSecurityUpdates:
-      return status.backgroundSecurityUpdatesToggle.enabled
+      return status.backgroundSecurityUpdates.enabled
     }
   }
 
@@ -175,7 +177,7 @@ final class AppModel: ObservableObject {
     case .downloadQuarantine:
       return status.downloadQuarantine.desired
     case .backgroundSecurityUpdates:
-      return status.backgroundSecurityUpdatesToggle.desired
+      return status.backgroundSecurityUpdates.desired
     }
   }
 
@@ -187,7 +189,7 @@ final class AppModel: ObservableObject {
     case .downloadQuarantine:
       return status.downloadQuarantine.recommendedOn
     case .backgroundSecurityUpdates:
-      return status.backgroundSecurityUpdatesToggle.recommendedOn
+      return status.backgroundSecurityUpdates.recommendedOn
     }
   }
 
@@ -446,7 +448,7 @@ private struct RootView: View {
           badges: ["Admin"],
           liveEnabled: model.liveEnabled(.backgroundSecurityUpdates),
           desiredEnabled: model.displayedDesired(.backgroundSecurityUpdates),
-          detail: model.status?.backgroundSecurityUpdatesToggle.restriction ?? "Admin setting.",
+          detail: model.status?.backgroundSecurityUpdates.restriction ?? "Admin setting.",
           mutable: true,
           busy: model.isBusy,
           onToggle: { model.handleToggle(.backgroundSecurityUpdates, enabled: $0) }
@@ -558,8 +560,8 @@ private struct RootView: View {
           badges: ["Admin"],
           liveEnabled: model.liveEnabled(.gatekeeperAssessments),
           desiredEnabled: model.displayedDesired(.gatekeeperAssessments),
-          modeLabel: model.status?.gatekeeperAssessments.modeLabel,
           detail: "Admin setting. AppleGate can change and guard this here.",
+          modeLabel: model.status?.gatekeeperAssessments.modeLabel,
           mutable: true,
           busy: model.isBusy,
           onToggle: { model.handleToggle(.gatekeeperAssessments, enabled: $0) }

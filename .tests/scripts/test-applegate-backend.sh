@@ -27,8 +27,9 @@ export APPLEGATE_TEST_GUARDIAN_LOADED=0
 export APPLEGATE_TEST_APPLY_LOCAL_LOG="$tmpdir/apply-local.log"
 
 status_json=$(sh "$project_dir/scripts/applegate-backend.sh" status-json)
-printf '%s\n' "$status_json" | grep '"gatekeeper_assessments":{"desired":true,"enabled":false,"recommended_on":true,"mutable":true,"mode_label":"Anywhere"}'
+printf '%s\n' "$status_json" | grep '"gatekeeper_assessments":{"desired":true,"enabled":false,"recommended_on":false,"mutable":true,"mode_label":"Anywhere"}'
 printf '%s\n' "$status_json" | grep '"guardian":{"installed":false,"loaded":false}'
+printf '%s\n' "$status_json" | grep '"background_security_updates":{"desired":true,"enabled":true,"recommended_on":true,"mutable":true,"restriction":"Admin setting. AppleGate can change and guard this here.","status_label":"On"}'
 
 sh "$project_dir/scripts/applegate-backend.sh" set-desired gatekeeper_assessments false >/dev/null
 sh "$project_dir/scripts/applegate-backend.sh" set-desired download_quarantine false >/dev/null
