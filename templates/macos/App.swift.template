@@ -89,7 +89,7 @@ final class AppModel: ObservableObject {
     isLoading = true
     defer { isLoading = false }
     do {
-      let data = try runBundledScript(named: "applegate-backend", args: ["status-json"])
+      let data = try await runBundledScript(named: "applegate-backend", args: ["status-json"])
       let decoded = try JSONDecoder().decode(BackendStatus.self, from: data)
       status = decoded
       toggleOverrides = [:]
@@ -176,14 +176,14 @@ final class AppModel: ObservableObject {
     toggleOverrides[key] = enabled
     defer { isBusy = false }
     do {
-      _ = try runBundledScript(named: "applegate-backend", args: ["set-desired", key.rawValue, enabled ? "true" : "false"])
+      _ = try await runBundledScript(named: "applegate-backend", args: ["set-desired", key.rawValue, enabled ? "true" : "false"])
       if key == .downloadQuarantine {
-        _ = try runBundledScript(named: "applegate-backend", args: ["apply-local", key.rawValue, enabled ? "true" : "false"])
+        _ = try await runBundledScript(named: "applegate-backend", args: ["apply-local", key.rawValue, enabled ? "true" : "false"])
       }
       if key == .gatekeeperAssessments {
-        try runPrivilegedGuardian(applyNow: true)
+        try await runPrivilegedGuardian(applyNow: true)
       } else if status?.guardian.installed == false {
-        try runPrivilegedGuardian(applyNow: true)
+        try await runPrivilegedGuardian(applyNow: true)
       }
       message = successMessage(for: key, enabled: enabled)
       errorMessage = ""
@@ -198,7 +198,7 @@ final class AppModel: ObservableObject {
     isBusy = true
     defer { isBusy = false }
     do {
-      try runPrivilegedGuardian(applyNow: applyNow)
+      try await runPrivilegedGuardian(applyNow: applyNow)
       message = "Installed the AppleGate guardian."
       errorMessage = ""
     } catch {
@@ -215,27 +215,12 @@ final class AppModel: ObservableObject {
     }
   }
 
-  private func runBundledScript(named name: String, args: [String]) throws -> Data {
+  private func runBundledScript(named name: String, args: [String]) async throws -> Data {
     let url = try bundledResourceURL(named: name, extension: "sh")
-    let process = Process()
-    let output = Pipe()
-    let error = Pipe()
-    process.executableURL = URL(fileURLWithPath: "/bin/sh")
-    process.arguments = [url.path] + args
-    process.standardOutput = output
-    process.standardError = error
-    try process.run()
-    process.waitUntilExit()
-    let stdout = output.fileHandleForReading.readDataToEndOfFile()
-    let stderr = error.fileHandleForReading.readDataToEndOfFile()
-    guard process.terminationStatus == 0 else {
-      let message = String(data: stderr.isEmpty ? stdout : stderr, encoding: .utf8) ?? "Unknown script failure"
-      throw NSError(domain: appDisplayName, code: Int(process.terminationStatus), userInfo: [NSLocalizedDescriptionKey: message.trimmingCharacters(in: .whitespacesAndNewlines)])
-    }
-    return stdout
+    return try await runProcess(executable: "/bin/sh", arguments: [url.path] + args)
   }
 
-  private func runPrivilegedGuardian(applyNow: Bool) throws {
+  private func runPrivilegedGuardian(applyNow: Bool) async throws {
     let url = try bundledResourceURL(named: "applegate-guardian", extension: "sh")
     let action = applyNow ? "--install-and-apply" : "--install"
     let username = NSUserName()
@@ -243,14 +228,37 @@ final class AppModel: ObservableObject {
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     let command = ["/bin/sh", url.path, action, username, uid, home].map(shellQuote).joined(separator: " ")
     let source = "do shell script " + appleScriptStringLiteral(command) + " with administrator privileges"
-    guard let appleScript = NSAppleScript(source: source) else {
-      throw NSError(domain: appDisplayName, code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not build the privileged AppleScript command."])
-    }
-    var scriptError: NSDictionary?
-    appleScript.executeAndReturnError(&scriptError)
-    if let scriptError {
-      let message = scriptError[NSAppleScript.errorMessage] as? String ?? "Privileged operation failed."
-      throw NSError(domain: appDisplayName, code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    _ = try await runProcess(executable: "/usr/bin/osascript", arguments: ["-e", source])
+  }
+
+  private func runProcess(executable: String, arguments: [String]) async throws -> Data {
+    try await withCheckedThrowingContinuation { continuation in
+      let process = Process()
+      let output = Pipe()
+      let error = Pipe()
+      process.executableURL = URL(fileURLWithPath: executable)
+      process.arguments = arguments
+      process.standardOutput = output
+      process.standardError = error
+      process.terminationHandler = { finished in
+        let stdout = output.fileHandleForReading.readDataToEndOfFile()
+        let stderr = error.fileHandleForReading.readDataToEndOfFile()
+        guard finished.terminationStatus == 0 else {
+          let message = String(data: stderr.isEmpty ? stdout : stderr, encoding: .utf8) ?? "Unknown process failure"
+          continuation.resume(throwing: NSError(
+            domain: appDisplayName,
+            code: Int(finished.terminationStatus),
+            userInfo: [NSLocalizedDescriptionKey: message.trimmingCharacters(in: .whitespacesAndNewlines)]
+          ))
+          return
+        }
+        continuation.resume(returning: stdout)
+      }
+      do {
+        try process.run()
+      } catch {
+        continuation.resume(throwing: error)
+      }
     }
   }
 
