@@ -103,7 +103,7 @@ final class AppModel: ObservableObject {
 
   func startAutoRefresh() {
     guard autoRefreshTask == nil else { return }
-    let refreshIntervalNanoseconds = refreshIntervalNanoseconds
+    let refreshIntervalNanoseconds = self.refreshIntervalNanoseconds
     autoRefreshTask = Task { [weak self] in
       guard let self else { return }
       await self.loadStatus()
