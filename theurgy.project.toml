@@ -1,0 +1,20 @@
+name = "applegate"
+kind = "desktop"
+track = "native-desktop"
+runtime = "compatibility-shell"
+source_root = "app-blueprint"
+truth = "file-first"
+native_ir = "app-blueprint/app.ir.yaml"
+desktop_targets = ["macos"]
+license = "LicenseRef-OWL-3.1"
+
+[core]
+binary = "scripts/applegate-backend.sh"
+role = "gatekeeper-control-plane"
+state = "file-first-app-state"
+
+[wizardry]
+role = "render-validate-release"
+compatibility_backend = "scripts/applegate-backend.sh"
+desktop_render = "scripts/render-native-desktop.sh"
+desktop_validate = "scripts/validate-native-desktop-ir.sh"
