@@ -32,6 +32,7 @@ installed_script="$system_root/applegate-guardian.sh"
 plist_path="$launchd_dir/$guardian_label.plist"
 log_path="$system_root/guardian.log"
 systempolicy_prefs=${APPLEGATE_SYSTEMPOLICY_PREFS:-/var/db/SystemPolicyConfiguration/SystemPolicy-prefs.plist}
+softwareupdate_domain=${APPLEGATE_SOFTWAREUPDATE_DOMAIN:-/Library/Preferences/com.apple.SoftwareUpdate}
 
 timestamp() {
   date '+%Y-%m-%d %H:%M:%S'
@@ -142,6 +143,22 @@ apply_quarantine_pref() {
   fi
 }
 
+apply_config_data_pref() {
+  enabled=$1
+
+  if [ "$enabled" = 1 ]; then
+    record_test_command "defaults write $softwareupdate_domain ConfigDataInstall -bool true"
+    if [ "${APPLEGATE_TEST_SKIP_DEFAULTS:-0}" != 1 ]; then
+      "$defaults_cmd" write "$softwareupdate_domain" ConfigDataInstall -bool true
+    fi
+  else
+    record_test_command "defaults write $softwareupdate_domain ConfigDataInstall -bool false"
+    if [ "${APPLEGATE_TEST_SKIP_DEFAULTS:-0}" != 1 ]; then
+      "$defaults_cmd" write "$softwareupdate_domain" ConfigDataInstall -bool false
+    fi
+  fi
+}
+
 set_systempolicy_enabled() {
   enabled=$1
   if [ -n "${APPLEGATE_TEST_LOG:-}" ]; then
@@ -165,6 +182,7 @@ apply_desired_state() {
   desired_file=$(desired_file_for_home "$target_home")
   gatekeeper_desired=$(desired_bool "$desired_file" gatekeeper_assessments 1)
   quarantine_desired=$(desired_bool "$desired_file" download_quarantine 1)
+  config_data_desired=$(desired_bool "$desired_file" background_security_updates 1)
 
   if [ "$gatekeeper_desired" = 1 ]; then
     record_test_command "spctl --global-enable"
@@ -186,7 +204,13 @@ apply_desired_state() {
     log_line "failed quarantine apply for user=$target_user uid=$target_uid"
   fi
 
-  log_line "applied state gatekeeper=$gatekeeper_desired quarantine=$quarantine_desired user=$target_user uid=$target_uid"
+  if apply_config_data_pref "$config_data_desired" >/dev/null 2>&1; then
+    :
+  else
+    log_line "failed config data apply for user=$target_user uid=$target_uid"
+  fi
+
+  log_line "applied state gatekeeper=$gatekeeper_desired quarantine=$quarantine_desired config_data=$config_data_desired user=$target_user uid=$target_uid"
 }
 
 action=${1-}

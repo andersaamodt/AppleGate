@@ -13,6 +13,7 @@ Actions:
 Keys:
   gatekeeper_assessments
   download_quarantine
+  background_security_updates
 USAGE
   exit 0
   ;;
@@ -239,6 +240,7 @@ status_json() {
   xprotect_remediator_now=$(path_exists_bool /Library/Apple/System/Library/CoreServices/XProtect.app)
   gatekeeper_desired=$(desired_bool gatekeeper_assessments 1)
   quarantine_desired=$(desired_bool download_quarantine 1)
+  config_data_desired=$(desired_bool background_security_updates 1)
   installed=$(guardian_installed)
   loaded=$(guardian_loaded)
   gatekeeper_label=$(gatekeeper_dropdown_label "$gatekeeper_now")
@@ -266,7 +268,8 @@ status_json() {
   printf '"xprotect_remediator":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"Background malware remediation","status_label":%s},' \
     "$( [ "$xprotect_remediator_now" = 1 ] && printf true || printf false )" \
     "$(json_string "$( [ "$xprotect_remediator_now" = 1 ] && printf 'On' || printf 'Off' )")"
-  printf '"background_security_updates":{"enabled":%s,"recommended_on":true,"mutable":false,"restriction":"Controlled by Software Update background security data","status_label":%s},' \
+  printf '"background_security_updates":{"desired":%s,"enabled":%s,"recommended_on":true,"mutable":true,"restriction":"Admin setting. AppleGate can change and guard this here.","status_label":%s},' \
+    "$( [ "$config_data_desired" = 1 ] && printf true || printf false )" \
     "$( [ "$config_data_now" = 1 ] && printf true || printf false )" \
     "$(json_string "$( [ "$config_data_now" = 1 ] && printf 'On' || printf 'Off' )")"
   printf '"tcc":{"enabled":true,"recommended_on":true,"mutable":false,"restriction":"Per-app consent system for files, camera, microphone, Accessibility, Automation, and more","status_label":"On"},'
@@ -325,7 +328,7 @@ case $action in
     key=${1-}
     enabled=${2-}
     case $key in
-      gatekeeper_assessments|download_quarantine) ;;
+      gatekeeper_assessments|download_quarantine|background_security_updates) ;;
       *)
         printf '%s\n' "applegate-backend: unsupported desired-state key '$key'" >&2
         exit 1
