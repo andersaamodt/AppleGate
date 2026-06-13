@@ -439,6 +439,9 @@ private struct RootView: View {
       VStack(alignment: .leading, spacing: 12) {
         Text("Guardian")
           .font(.headline)
+        Text("The Guardian daemon makes sure these settings don't change unless you change them here, so macOS can't turn gatekeeping back on without your permission.")
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
         if let status = model.status {
           HStack(spacing: 10) {
             GuardianBadge(installed: status.guardian.installed, loaded: status.guardian.loaded)
@@ -446,9 +449,6 @@ private struct RootView: View {
               model.installGuardian()
             }
             .disabled(model.isBusy)
-            Button("Reveal State File") {
-              model.revealDesiredStateFile()
-            }
           }
         } else {
           ProgressView()
