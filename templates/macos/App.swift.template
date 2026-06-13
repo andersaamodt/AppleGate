@@ -312,15 +312,19 @@ private struct RootView: View {
   @EnvironmentObject private var model: AppModel
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 18) {
-      header
-      directControls
-      enforcedControls
-      persistenceSection
-      footer
+    ScrollView(.vertical) {
+      VStack(alignment: .leading, spacing: 18) {
+        header
+        directControls
+        enforcedControls
+        persistenceSection
+        footer
+      }
+      .padding(20)
+      .frame(maxWidth: .infinity, alignment: .topLeading)
     }
-    .padding(20)
-    .frame(minWidth: 860, minHeight: 680, alignment: .topLeading)
+    .scrollIndicators(.visible)
+    .frame(minWidth: 860, minHeight: 820, alignment: .topLeading)
     .alert("Disable protection?", isPresented: pendingConfirmationBinding, presenting: model.pendingConfirmation) { pending in
       Button("Turn It Off", role: .destructive) {
         model.confirmPendingToggle()
