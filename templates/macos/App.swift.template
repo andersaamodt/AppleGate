@@ -534,7 +534,7 @@ private struct RootView: View {
       FeatureTableRowData(
         feature: "Background Security Updates",
         accessBadge: "Admin",
-        description: "Pushes Gatekeeper, XProtect, and related security data in the background, including settings Apple may later tighten again.",
+        description: "Silently installs Apple security policy, malware-signature, and related security configuration updates in the background, including settings Apple may later tighten again.",
         annoying: true,
         closedSource: true,
         easilyDisabled: true,
