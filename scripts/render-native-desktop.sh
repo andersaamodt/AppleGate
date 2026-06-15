@@ -6,9 +6,12 @@ PATH=/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}
 
 script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
 project_dir=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+# shellcheck source=../tools/release/common.sh
+. "$project_dir/tools/release/common.sh"
 ir_path="$project_dir/app-blueprint/app.ir.yaml"
 schema_path="$project_dir/schemas/native-desktop-ir-v1.json"
-generated_root="$project_dir/generated"
+legacy_generated_root="$project_dir/generated"
+generated_root=$(applegate_generated_root)
 macos_dir="$generated_root/macos"
 
 sh "$script_dir/validate-native-desktop-ir.sh" "$ir_path" "$schema_path" >/dev/null
@@ -37,6 +40,17 @@ render_template() {
     "$src" > "$dst"
 }
 
+mkdir -p "$(dirname "$generated_root")"
+if [ -d "$legacy_generated_root" ]; then
+  if [ ! -e "$generated_root" ] || [ -z "$(find "$generated_root" -mindepth 1 -maxdepth 1 2>/dev/null | head -n 1)" ]; then
+    rm -rf "$generated_root"
+    mv "$legacy_generated_root" "$generated_root"
+  else
+    rm -rf "$legacy_generated_root"
+  fi
+fi
+
+rm -rf "$macos_dir"
 mkdir -p "$macos_dir/Sources/App/Resources"
 
 cat > "$macos_dir/Package.swift" <<EOF
@@ -72,4 +86,3 @@ chmod +x "$macos_dir/Sources/App/Resources/applegate-backend.sh" "$macos_dir/Sou
 printf 'status=ok\n'
 printf 'ir=%s\n' "$ir_path"
 printf 'macos=%s\n' "$macos_dir"
-

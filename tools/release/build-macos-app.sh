@@ -11,6 +11,7 @@ out_dir=${1-$(applegate_packaging_dist_dir)}
 version=$(applegate_version "$ROOT_DIR")
 app_name="AppleGate.app"
 scratch_path=$(applegate_packaging_scratch_dir)
+package_dir=$(applegate_native_macos_package_dir)
 
 mkdir -p "$out_dir"
 out_dir=$(CDPATH= cd -- "$out_dir" && pwd -P)
@@ -20,7 +21,11 @@ resources_dir="$app_root/Contents/Resources"
 zip_path="$out_dir/applegate-$version-macos.zip"
 
 rm -rf "$scratch_path"
-swift build --package-path "$ROOT_DIR/generated/macos" --scratch-path "$scratch_path" -c release >/dev/null
+[ -f "$package_dir/Package.swift" ] || {
+  printf '%s\n' "build-macos-app: native package is missing; run 'sh scripts/render-native-desktop.sh' first" >&2
+  exit 1
+}
+swift build --package-path "$package_dir" --scratch-path "$scratch_path" -c release >/dev/null
 
 build_root=$(find "$scratch_path" -path '*/release/applegate' -type f | head -n 1)
 [ -n "$build_root" ] || {

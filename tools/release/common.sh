@@ -15,6 +15,14 @@ applegate_packaging_state_root() {
   printf '%s\n' "${APPLEGATE_BUILD_STATE_ROOT:-${XDG_STATE_HOME:-$HOME/.local/state}/applegate}"
 }
 
+applegate_generated_root() {
+  printf '%s\n' "${APPLEGATE_GENERATED_ROOT:-$(applegate_packaging_state_root)/generated}"
+}
+
+applegate_native_macos_package_dir() {
+  printf '%s\n' "${APPLEGATE_NATIVE_MACOS_PACKAGE_DIR:-$(applegate_generated_root)/macos}"
+}
+
 applegate_packaging_dist_dir() {
   printf '%s\n' "${APPLEGATE_DIST_DIR:-$(applegate_packaging_state_root)/dist}"
 }

@@ -34,5 +34,6 @@ AppleGate is macOS-only by design.
 
 Local packaging defaults keep checkout cruft out of the repo:
 
+- Generated native package source: `${XDG_STATE_HOME:-$HOME/.local/state}/applegate/generated/`
 - SwiftPM packaging scratch: `${XDG_STATE_HOME:-$HOME/.local/state}/applegate/build/swiftpm/`
 - Built `.app` and zip artifacts: `${XDG_STATE_HOME:-$HOME/.local/state}/applegate/dist/`

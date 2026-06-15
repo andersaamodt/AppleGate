@@ -476,42 +476,6 @@ private struct RootView: View {
         )
       ),
       FeatureTableRowData(
-        feature: "App Notarization",
-        accessBadge: nil,
-        description: "Requires Apple-scanned approval for smooth app launches, but mostly tracks Gatekeeper behavior.",
-        annoying: true,
-        closedSource: true,
-        easilyDisabled: true,
-        builtInDisable: true,
-        forceDisable: true,
-        recommendation: "Follows Gatekeeper",
-        control: .state(label: status.notarization.statusLabel ?? (status.notarization.enabled ? "On" : "Off"))
-      ),
-      FeatureTableRowData(
-        feature: "Kernel Extension User Consent",
-        accessBadge: nil,
-        description: "Blocks older kernel extensions until the user explicitly approves them.",
-        annoying: true,
-        closedSource: true,
-        easilyDisabled: false,
-        builtInDisable: false,
-        forceDisable: true,
-        recommendation: "Keep",
-        control: .state(label: status.kernelExtensionUserConsent.statusLabel ?? (status.kernelExtensionUserConsent.enabled ? "On" : "Off"))
-      ),
-      FeatureTableRowData(
-        feature: "Gatekeeper Revocation Checks",
-        accessBadge: nil,
-        description: "Can later block apps whose signing or notarization has been revoked by Apple.",
-        annoying: true,
-        closedSource: true,
-        easilyDisabled: false,
-        builtInDisable: false,
-        forceDisable: true,
-        recommendation: "Keep",
-        control: .state(label: status.xprotectAndRevocation.statusLabel ?? (status.xprotectAndRevocation.enabled ? "On" : "Off"))
-      ),
-      FeatureTableRowData(
         feature: "Download Quarantine",
         accessBadge: nil,
         description: "Tags downloaded files so macOS can show warnings and extra scrutiny before launch.",
@@ -552,6 +516,18 @@ private struct RootView: View {
         )
       ),
       FeatureTableRowData(
+        feature: "App Notarization",
+        accessBadge: nil,
+        description: "Requires Apple-scanned approval for smooth app launches, but mostly tracks Gatekeeper behavior.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: true,
+        builtInDisable: true,
+        forceDisable: true,
+        recommendation: "Follows Gatekeeper",
+        control: .state(label: status.notarization.statusLabel ?? (status.notarization.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
         feature: "Background Task Management",
         accessBadge: nil,
         description: "Asks before apps add login items or background tasks.",
@@ -564,30 +540,6 @@ private struct RootView: View {
         control: .state(label: status.backgroundTaskManagement.statusLabel ?? (status.backgroundTaskManagement.enabled ? "On" : "Off"))
       ),
       FeatureTableRowData(
-        feature: "TCC",
-        accessBadge: nil,
-        description: "Prompts before apps can access files, camera, microphone, Accessibility, Automation, and similar powers.",
-        annoying: true,
-        closedSource: true,
-        easilyDisabled: false,
-        builtInDisable: false,
-        forceDisable: true,
-        recommendation: "Keep",
-        control: .state(label: status.tcc.statusLabel ?? (status.tcc.enabled ? "On" : "Off"))
-      ),
-      FeatureTableRowData(
-        feature: "App Sandbox",
-        accessBadge: nil,
-        description: "Limits what sandboxed apps can access once they are running.",
-        annoying: false,
-        closedSource: true,
-        easilyDisabled: false,
-        builtInDisable: false,
-        forceDisable: false,
-        recommendation: "Keep",
-        control: .state(label: status.appSandbox.statusLabel ?? (status.appSandbox.enabled ? "On" : "Off"))
-      ),
-      FeatureTableRowData(
         feature: "Library Validation",
         accessBadge: nil,
         description: "Prevents hardened apps from loading unsigned or unexpected libraries.",
@@ -598,30 +550,6 @@ private struct RootView: View {
         forceDisable: true,
         recommendation: "Power-users disable",
         control: .state(label: status.libraryValidation.statusLabel ?? (status.libraryValidation.enabled ? "On" : "Off"))
-      ),
-      FeatureTableRowData(
-        feature: "Mandatory App Code Signing",
-        accessBadge: nil,
-        description: "Requires signed code for many protected app capabilities and trust chains.",
-        annoying: true,
-        closedSource: true,
-        easilyDisabled: false,
-        builtInDisable: false,
-        forceDisable: true,
-        recommendation: "Keep",
-        control: .state(label: status.mandatoryCodeSigning.statusLabel ?? (status.mandatoryCodeSigning.enabled ? "On" : "Off"))
-      ),
-      FeatureTableRowData(
-        feature: "AMFI",
-        accessBadge: nil,
-        description: "Enforces kernel-level code-signing rules and related execution restrictions.",
-        annoying: true,
-        closedSource: true,
-        easilyDisabled: false,
-        builtInDisable: false,
-        forceDisable: true,
-        recommendation: "Keep",
-        control: .state(label: status.amfi.statusLabel ?? (status.amfi.enabled ? "On" : "Off"))
       ),
       FeatureTableRowData(
         feature: "XProtect",
@@ -646,6 +574,78 @@ private struct RootView: View {
         forceDisable: true,
         recommendation: "Keep",
         control: .state(label: status.xprotectRemediator.statusLabel ?? (status.xprotectRemediator.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "App Sandbox",
+        accessBadge: nil,
+        description: "Limits what sandboxed apps can access once they are running.",
+        annoying: false,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: false,
+        recommendation: "Keep",
+        control: .state(label: status.appSandbox.statusLabel ?? (status.appSandbox.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "Kernel Extension User Consent",
+        accessBadge: nil,
+        description: "Blocks older kernel extensions until the user explicitly approves them.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.kernelExtensionUserConsent.statusLabel ?? (status.kernelExtensionUserConsent.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "Gatekeeper Revocation Checks",
+        accessBadge: nil,
+        description: "Can later block apps whose signing or notarization has been revoked by Apple.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.xprotectAndRevocation.statusLabel ?? (status.xprotectAndRevocation.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "TCC",
+        accessBadge: nil,
+        description: "Prompts before apps can access files, camera, microphone, Accessibility, Automation, and similar powers.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.tcc.statusLabel ?? (status.tcc.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "Mandatory App Code Signing",
+        accessBadge: nil,
+        description: "Requires signed code for many protected app capabilities and trust chains.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.mandatoryCodeSigning.statusLabel ?? (status.mandatoryCodeSigning.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "AMFI",
+        accessBadge: nil,
+        description: "Enforces kernel-level code-signing rules and related execution restrictions.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.amfi.statusLabel ?? (status.amfi.enabled ? "On" : "Off"))
       ),
       FeatureTableRowData(
         feature: "System Integrity Protection",
