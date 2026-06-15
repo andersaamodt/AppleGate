@@ -111,14 +111,20 @@ struct PendingConfirmation: Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
   private let refreshIntervalNanoseconds: UInt64 = 3_000_000_000
+  private let privilegedActionTimeoutNanoseconds: UInt64 = 90_000_000_000
   private var autoRefreshTask: Task<Void, Never>?
   @Published var status: BackendStatus?
   @Published var isLoading = false
-  @Published var isBusy = false
+  @Published var busyKeys: Set<ProtectionKey> = []
+  @Published var guardianBusy = false
   @Published var message = ""
   @Published var errorMessage = ""
   @Published var pendingConfirmation: PendingConfirmation?
   @Published var toggleOverrides: [ProtectionKey: Bool] = [:]
+
+  var hasBusyWork: Bool {
+    guardianBusy || !busyKeys.isEmpty
+  }
 
   func loadStatus() async {
     isLoading = true
@@ -143,8 +149,8 @@ final class AppModel: ObservableObject {
       while !Task.isCancelled {
         try? await Task.sleep(nanoseconds: refreshIntervalNanoseconds)
         guard !Task.isCancelled else { break }
-        let isBusy = await MainActor.run { self.isBusy }
-        if isBusy {
+        let hasBusyWork = await MainActor.run { self.hasBusyWork }
+        if hasBusyWork {
           continue
         }
         await self.loadStatus()
@@ -230,9 +236,9 @@ final class AppModel: ObservableObject {
 
   private func applyToggle(_ key: ProtectionKey, enabled: Bool) async {
     guard status != nil else { return }
-    isBusy = true
+    busyKeys.insert(key)
     toggleOverrides[key] = enabled
-    defer { isBusy = false }
+    defer { busyKeys.remove(key) }
     do {
       switch key {
       case .downloadQuarantine:
@@ -259,8 +265,8 @@ final class AppModel: ObservableObject {
   }
 
   private func ensureGuardianInstalled(applyNow: Bool) async {
-    isBusy = true
-    defer { isBusy = false }
+    guardianBusy = true
+    defer { guardianBusy = false }
     do {
       try await runPrivilegedGuardian(action: applyNow ? .installAndApply : .install)
       message = "Installed the AppleGate guardian."
@@ -313,14 +319,51 @@ final class AppModel: ObservableObject {
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     let command = ["/bin/sh", url.path] + action.arguments + [username, uid, home]
     let source = "do shell script " + appleScriptStringLiteral(command.map(shellQuote).joined(separator: " ")) + " with administrator privileges"
-    _ = try await runProcess(executable: "/usr/bin/osascript", arguments: ["-e", source])
+    _ = try await runProcess(
+      executable: "/usr/bin/osascript",
+      arguments: ["-e", source],
+      timeoutNanoseconds: privilegedActionTimeoutNanoseconds
+    )
   }
 
-  private func runProcess(executable: String, arguments: [String]) async throws -> Data {
+  private func runProcess(executable: String, arguments: [String], timeoutNanoseconds: UInt64? = nil) async throws -> Data {
     try await withCheckedThrowingContinuation { continuation in
+      final class ResumeState: @unchecked Sendable {
+        private let queue = DispatchQueue(label: "com.applegate.process-state")
+        private var didResume = false
+
+        func takeResume() -> Bool {
+          queue.sync {
+            guard !didResume else { return false }
+            didResume = true
+            return true
+          }
+        }
+
+        func shouldTerminate(process: Process) -> Bool {
+          queue.sync { !didResume && process.isRunning }
+        }
+      }
+
       let process = Process()
       let output = Pipe()
       let error = Pipe()
+      let resumeState = ResumeState()
+
+      @Sendable func resumeOnce(_ result: Result<Data, Error>) {
+        let shouldResume = resumeState.takeResume()
+        guard shouldResume else {
+          return
+        }
+
+        switch result {
+        case let .success(data):
+          continuation.resume(returning: data)
+        case let .failure(error):
+          continuation.resume(throwing: error)
+        }
+      }
+
       process.executableURL = URL(fileURLWithPath: executable)
       process.arguments = arguments
       process.standardOutput = output
@@ -330,19 +373,38 @@ final class AppModel: ObservableObject {
         let stderr = error.fileHandleForReading.readDataToEndOfFile()
         guard finished.terminationStatus == 0 else {
           let message = String(data: stderr.isEmpty ? stdout : stderr, encoding: .utf8) ?? "Unknown process failure"
-          continuation.resume(throwing: NSError(
+          resumeOnce(.failure(NSError(
             domain: appDisplayName,
             code: Int(finished.terminationStatus),
             userInfo: [NSLocalizedDescriptionKey: message.trimmingCharacters(in: .whitespacesAndNewlines)]
-          ))
+          )))
           return
         }
-        continuation.resume(returning: stdout)
+        resumeOnce(.success(stdout))
       }
       do {
         try process.run()
       } catch {
-        continuation.resume(throwing: error)
+        resumeOnce(.failure(error))
+        return
+      }
+
+      if let timeoutNanoseconds {
+        Task.detached {
+          try? await Task.sleep(nanoseconds: timeoutNanoseconds)
+          let shouldTerminate = resumeState.shouldTerminate(process: process)
+          guard shouldTerminate else { return }
+          process.terminate()
+          try? await Task.sleep(nanoseconds: 500_000_000)
+          if process.isRunning {
+            kill(process.processIdentifier, SIGKILL)
+          }
+          resumeOnce(.failure(NSError(
+            domain: appDisplayName,
+            code: Int(ETIMEDOUT),
+            userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for the administrator task to finish."]
+          )))
+        }
       }
     }
   }
@@ -494,7 +556,7 @@ private struct RootView: View {
           liveEnabled: model.liveEnabled(.gatekeeperAssessments),
           desiredEnabled: model.displayedDesired(.gatekeeperAssessments),
           recommendationTone: .cautionaryOff,
-          busy: model.isBusy,
+          busy: model.busyKeys.contains(.gatekeeperAssessments),
           modeTitle: "Install apps from:",
           modeLabel: status.gatekeeperAssessments.modeLabel,
           onToggle: { model.handleToggle(.gatekeeperAssessments, enabled: $0) }
@@ -514,7 +576,7 @@ private struct RootView: View {
           liveEnabled: model.liveEnabled(.downloadQuarantine),
           desiredEnabled: model.displayedDesired(.downloadQuarantine),
           recommendationTone: .cautionaryOff,
-          busy: model.isBusy,
+          busy: model.busyKeys.contains(.downloadQuarantine),
           modeTitle: nil,
           modeLabel: nil,
           onToggle: { model.handleToggle(.downloadQuarantine, enabled: $0) }
@@ -534,7 +596,7 @@ private struct RootView: View {
           liveEnabled: model.liveEnabled(.backgroundSecurityUpdates),
           desiredEnabled: model.displayedDesired(.backgroundSecurityUpdates),
           recommendationTone: .cautionaryOff,
-          busy: model.isBusy,
+          busy: model.busyKeys.contains(.backgroundSecurityUpdates),
           modeTitle: nil,
           modeLabel: nil,
           onToggle: { model.handleToggle(.backgroundSecurityUpdates, enabled: $0) }
@@ -725,7 +787,7 @@ private struct RootView: View {
             Button(status.guardian.installed ? "Repair" : "Install") {
               model.installGuardian()
             }
-            .disabled(model.isBusy)
+            .disabled(model.hasBusyWork)
           }
         } else {
           ProgressView()
@@ -859,15 +921,15 @@ private struct FeatureTable: View {
 
   private var header: some View {
     HStack(alignment: .bottom, spacing: 12) {
-      TableHeaderCell(text: "Feature", width: FeatureTableColumn.feature, alignment: .leading)
-      TableHeaderCell(text: "Description", width: FeatureTableColumn.description, alignment: .leading)
+      TableHeaderCell(text: "Feature", width: FeatureTableColumn.feature, alignment: .center)
+      TableHeaderCell(text: "Description", width: FeatureTableColumn.description, alignment: .center)
       TableHeaderCell(text: "Annoying", width: FeatureTableColumn.binary, alignment: .center)
       TableHeaderCell(text: "Closed-Source", width: FeatureTableColumn.binary, alignment: .center)
       TableHeaderCell(text: "Easy Disable", width: FeatureTableColumn.binary, alignment: .center)
       TableHeaderCell(text: "Can Disable", width: FeatureTableColumn.binary, alignment: .center)
       TableHeaderCell(text: "Can Force Disable", width: FeatureTableColumn.binary, alignment: .center)
-      TableHeaderCell(text: "Recommendation", width: FeatureTableColumn.recommendation, alignment: .leading)
-      TableHeaderCell(text: "State", width: FeatureTableColumn.control, alignment: .trailing)
+      TableHeaderCell(text: "Recommendation", width: FeatureTableColumn.recommendation, alignment: .center)
+      TableHeaderCell(text: "State", width: FeatureTableColumn.control, alignment: .center)
     }
     .padding(.bottom, 10)
   }
