@@ -16,6 +16,17 @@ enum ProtectionKey: String, CaseIterable {
 struct GuardianStatus: Decodable {
   var installed: Bool
   var loaded: Bool
+  var current: Bool
+  var stale: Bool
+  var statusLabel: String
+
+  enum CodingKeys: String, CodingKey {
+    case installed
+    case loaded
+    case current
+    case stale
+    case statusLabel = "status_label"
+  }
 }
 
 struct MutableProtectionStatus: Decodable {
@@ -823,7 +834,7 @@ private struct RootView: View {
           .fixedSize(horizontal: false, vertical: true)
         if let status = model.status {
           HStack(spacing: 10) {
-            GuardianBadge(installed: status.guardian.installed, loaded: status.guardian.loaded)
+            GuardianBadge(status: status.guardian)
             Button(status.guardian.installed ? "Repair" : "Install") {
               model.installGuardian()
             }
@@ -888,15 +899,14 @@ private struct RootView: View {
 }
 
 private struct GuardianBadge: View {
-  var installed: Bool
-  var loaded: Bool
+  var status: GuardianStatus
 
   var body: some View {
-    Text(installed && loaded ? "Guardian Active" : (installed ? "Guardian Installed" : "Guardian Missing"))
+    Text("Guardian \(status.statusLabel)")
       .font(.system(size: 11, weight: .semibold))
       .padding(.horizontal, 10)
       .padding(.vertical, 5)
-      .background(installed && loaded ? Color.green.opacity(0.16) : Color.orange.opacity(0.16))
+      .background(status.current && status.loaded ? Color.green.opacity(0.16) : Color.orange.opacity(0.16))
       .clipShape(Capsule())
   }
 }

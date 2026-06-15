@@ -35,8 +35,9 @@ spctl_cmd=${APPLEGATE_SPCTL:-/usr/sbin/spctl}
 defaults_cmd=${APPLEGATE_DEFAULTS:-/usr/bin/defaults}
 launchctl_cmd=${APPLEGATE_LAUNCHCTL:-/bin/launchctl}
 guardian_label=com.applegate.guardian
-guardian_plist=/Library/LaunchDaemons/$guardian_label.plist
-guardian_script="/Library/Application Support/AppleGate/applegate-guardian.sh"
+guardian_plist=${APPLEGATE_GUARDIAN_PLIST:-/Library/LaunchDaemons/$guardian_label.plist}
+guardian_script=${APPLEGATE_GUARDIAN_SCRIPT:-"/Library/Application Support/AppleGate/applegate-guardian.sh"}
+guardian_contract=2026-06-no-periodic-spctl
 systempolicy_prefs=${APPLEGATE_SYSTEMPOLICY_PREFS:-/var/db/SystemPolicyConfiguration/SystemPolicy-prefs.plist}
 csrutil_cmd=${APPLEGATE_CSRUTIL:-/usr/bin/csrutil}
 nvram_cmd=${APPLEGATE_NVRAM:-/usr/sbin/nvram}
@@ -228,6 +229,38 @@ guardian_loaded() {
   fi
 }
 
+guardian_current() {
+  if [ -n "${APPLEGATE_TEST_GUARDIAN_CURRENT:-}" ]; then
+    bool_value "$APPLEGATE_TEST_GUARDIAN_CURRENT"
+    return 0
+  fi
+  [ -x "$guardian_script" ] || return 1
+  [ -f "$guardian_plist" ] || return 1
+  grep -F "APPLEGATE_GUARDIAN_CONTRACT=$guardian_contract" "$guardian_script" >/dev/null 2>&1 || return 1
+  grep -F "<string>$guardian_script</string>" "$guardian_plist" >/dev/null 2>&1 || return 1
+  grep -F '<string>--tick</string>' "$guardian_plist" >/dev/null 2>&1 || return 1
+  grep -F '<integer>3600</integer>' "$guardian_plist" >/dev/null 2>&1 || return 1
+  if grep -F '<string>/bin/sh</string>' "$guardian_plist" >/dev/null 2>&1; then
+    return 1
+  fi
+  return 0
+}
+
+guardian_status_label() {
+  installed=$1
+  loaded=$2
+  current=$3
+  if [ "$installed" != 1 ]; then
+    printf '%s\n' 'Missing'
+  elif [ "$current" != 1 ]; then
+    printf '%s\n' 'Needs Repair'
+  elif [ "$loaded" = 1 ]; then
+    printf '%s\n' 'Active'
+  else
+    printf '%s\n' 'Installed'
+  fi
+}
+
 status_json() {
   gatekeeper_now=$(gatekeeper_current)
   quarantine_now=$(quarantine_current)
@@ -243,15 +276,27 @@ status_json() {
   config_data_desired=$(desired_bool background_security_updates 1)
   installed=$(guardian_installed)
   loaded=$(guardian_loaded)
+  current=0
+  if [ "$installed" = 1 ] && guardian_current; then
+    current=1
+  fi
+  stale=0
+  if [ "$installed" = 1 ] && [ "$current" != 1 ]; then
+    stale=1
+  fi
+  guardian_label_text=$(guardian_status_label "$installed" "$loaded" "$current")
   gatekeeper_label=$(gatekeeper_dropdown_label "$gatekeeper_now")
 
   printf '{'
   printf '"success":true,'
   printf '"app_home":%s,' "$(json_string "$app_home")"
   printf '"desired_file":%s,' "$(json_string "$desired_file")"
-  printf '"guardian":{"installed":%s,"loaded":%s},' \
+  printf '"guardian":{"installed":%s,"loaded":%s,"current":%s,"stale":%s,"status_label":%s},' \
     "$( [ "$installed" = 1 ] && printf true || printf false )" \
-    "$( [ "$loaded" = 1 ] && printf true || printf false )"
+    "$( [ "$loaded" = 1 ] && printf true || printf false )" \
+    "$( [ "$current" = 1 ] && printf true || printf false )" \
+    "$( [ "$stale" = 1 ] && printf true || printf false )" \
+    "$(json_string "$guardian_label_text")"
   printf '"gatekeeper_assessments":{"desired":%s,"enabled":%s,"recommended_on":false,"mutable":true,"mode_label":%s},' \
     "$( [ "$gatekeeper_desired" = 1 ] && printf true || printf false )" \
     "$( [ "$gatekeeper_now" = 1 ] && printf true || printf false )" \

@@ -20,16 +20,51 @@ EOF
 
 export HOME="$tmpdir/home"
 export APPLEGATE_SYSTEMPOLICY_PREFS="$tmpdir/systempolicy-prefs.plist"
+export APPLEGATE_GUARDIAN_PLIST="$tmpdir/com.applegate.guardian.plist"
+export APPLEGATE_GUARDIAN_SCRIPT="$tmpdir/applegate-guardian.sh"
 export APPLEGATE_TEST_KEXT_STATUS="Kernel Extension User Consent: ENABLED"
 export APPLEGATE_TEST_QUARANTINE_CURRENT=1
-export APPLEGATE_TEST_GUARDIAN_INSTALLED=0
 export APPLEGATE_TEST_GUARDIAN_LOADED=0
 export APPLEGATE_TEST_APPLY_LOCAL_LOG="$tmpdir/apply-local.log"
 
 status_json=$(sh "$project_dir/scripts/applegate-backend.sh" status-json)
 printf '%s\n' "$status_json" | grep '"gatekeeper_assessments":{"desired":true,"enabled":false,"recommended_on":false,"mutable":true,"mode_label":"Anywhere"}'
-printf '%s\n' "$status_json" | grep '"guardian":{"installed":false,"loaded":false}'
+printf '%s\n' "$status_json" | grep '"guardian":{"installed":false,"loaded":false,"current":false,"stale":false,"status_label":"Missing"}'
 printf '%s\n' "$status_json" | grep '"background_security_updates":{"desired":true,"enabled":true,"recommended_on":true,"mutable":true,"restriction":"Admin setting. AppleGate can change and guard this here.","status_label":"On"}'
+
+cat > "$APPLEGATE_GUARDIAN_SCRIPT" <<'EOF'
+#!/bin/sh
+APPLEGATE_GUARDIAN_CONTRACT=2026-06-no-periodic-spctl
+EOF
+chmod 755 "$APPLEGATE_GUARDIAN_SCRIPT"
+cat > "$APPLEGATE_GUARDIAN_PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>ProgramArguments</key>
+<array>
+<string>$APPLEGATE_GUARDIAN_SCRIPT</string>
+<string>--tick</string>
+</array>
+<key>StartInterval</key><integer>3600</integer>
+</dict></plist>
+EOF
+status_json=$(sh "$project_dir/scripts/applegate-backend.sh" status-json)
+printf '%s\n' "$status_json" | grep '"guardian":{"installed":true,"loaded":false,"current":true,"stale":false,"status_label":"Installed"}'
+
+cat > "$APPLEGATE_GUARDIAN_PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>ProgramArguments</key>
+<array>
+<string>/bin/sh</string>
+<string>$APPLEGATE_GUARDIAN_SCRIPT</string>
+<string>--tick</string>
+</array>
+<key>StartInterval</key><integer>30</integer>
+</dict></plist>
+EOF
+status_json=$(sh "$project_dir/scripts/applegate-backend.sh" status-json)
+printf '%s\n' "$status_json" | grep '"guardian":{"installed":true,"loaded":false,"current":false,"stale":true,"status_label":"Needs Repair"}'
 
 sh "$project_dir/scripts/applegate-backend.sh" set-desired gatekeeper_assessments false >/dev/null
 sh "$project_dir/scripts/applegate-backend.sh" set-desired download_quarantine false >/dev/null

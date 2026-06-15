@@ -19,6 +19,8 @@ esac
 
 set -eu
 
+APPLEGATE_GUARDIAN_CONTRACT=2026-06-no-periodic-spctl
+
 PATH=/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}
 
 system_root=${APPLEGATE_SYSTEM_ROOT:-"/Library/Application Support/AppleGate"}
