@@ -740,6 +740,10 @@ private struct ProtectionToggleRow: View {
         if recommended {
           StatusPill(text: "Recommended")
         }
+        StatusPill(
+          text: desiredEnabled ? "On" : "Off",
+          style: desiredEnabled ? .neutral : (recommended ? .caution : .positive)
+        )
         if liveEnabled != desiredEnabled {
           StatusPill(text: "Live \(liveEnabled ? "On" : "Off")")
         }
@@ -801,15 +805,33 @@ private struct ReadOnlyProtectionRow: View {
 }
 
 private struct StatusPill: View {
+  enum Style {
+    case neutral
+    case positive
+    case caution
+  }
+
   var text: String
+  var style: Style = .neutral
 
   var body: some View {
     Text(text)
       .font(.system(size: 13, weight: .semibold))
       .padding(.horizontal, 12)
       .padding(.vertical, 6)
-      .background(Color.secondary.opacity(0.12))
+      .background(backgroundColor)
       .clipShape(Capsule())
+  }
+
+  private var backgroundColor: Color {
+    switch style {
+    case .neutral:
+      return Color.secondary.opacity(0.12)
+    case .positive:
+      return Color.green.opacity(0.18)
+    case .caution:
+      return Color.yellow.opacity(0.22)
+    }
   }
 }
 
