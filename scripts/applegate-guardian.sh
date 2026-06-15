@@ -9,6 +9,8 @@ Actions:
   --install USER UID HOME
   --install-and-apply USER UID HOME
   --apply-now USER UID HOME
+  --install-and-apply-one KEY ENABLED USER UID HOME
+  --apply-one KEY ENABLED USER UID HOME
   --tick USER UID HOME
 USAGE
   exit 0
@@ -75,6 +77,20 @@ desired_bool() {
   default_value=${3:-1}
   value=$(read_key_value_file "$desired_file" "$key" 2>/dev/null || printf '%s' "$default_value")
   bool_value "$value" 2>/dev/null || printf '%s\n' "$default_value"
+}
+
+resolved_desired_bool() {
+  desired_file=$1
+  key=$2
+  override_key=${3-}
+  override_value=${4-}
+  default_value=${5:-1}
+
+  if [ -n "$override_key" ] && [ "$key" = "$override_key" ]; then
+    printf '%s\n' "$override_value"
+    return 0
+  fi
+  desired_bool "$desired_file" "$key" "$default_value"
 }
 
 install_guardian() {
@@ -179,10 +195,12 @@ apply_desired_state() {
   target_user=$1
   target_uid=$2
   target_home=$3
+  override_key=${4-}
+  override_enabled=${5-}
   desired_file=$(desired_file_for_home "$target_home")
-  gatekeeper_desired=$(desired_bool "$desired_file" gatekeeper_assessments 1)
-  quarantine_desired=$(desired_bool "$desired_file" download_quarantine 1)
-  config_data_desired=$(desired_bool "$desired_file" background_security_updates 1)
+  gatekeeper_desired=$(resolved_desired_bool "$desired_file" gatekeeper_assessments "$override_key" "$override_enabled" 1)
+  quarantine_desired=$(resolved_desired_bool "$desired_file" download_quarantine "$override_key" "$override_enabled" 1)
+  config_data_desired=$(resolved_desired_bool "$desired_file" background_security_updates "$override_key" "$override_enabled" 1)
 
   if [ "$gatekeeper_desired" = 1 ]; then
     record_test_command "spctl --global-enable"
@@ -214,9 +232,30 @@ apply_desired_state() {
 }
 
 action=${1-}
-target_user=${2-}
-target_uid=${3-}
-target_home=${4-}
+override_key=
+override_enabled=
+case $action in
+  --install|--install-and-apply|--apply-now|--tick)
+    target_user=${2-}
+    target_uid=${3-}
+    target_home=${4-}
+    ;;
+  --install-and-apply-one|--apply-one)
+    override_key=${2-}
+    override_enabled=$(bool_value "${3-}") || {
+      printf '%s\n' "applegate-guardian: invalid override enabled value '${3-}'" >&2
+      exit 1
+    }
+    target_user=${4-}
+    target_uid=${5-}
+    target_home=${6-}
+    ;;
+  *)
+    target_user=${2-}
+    target_uid=${3-}
+    target_home=${4-}
+    ;;
+esac
 
 [ -n "$action" ] || {
   printf '%s\n' 'applegate-guardian: action is required' >&2
@@ -243,8 +282,15 @@ case $action in
     install_guardian "$target_user" "$target_uid" "$target_home"
     apply_desired_state "$target_user" "$target_uid" "$target_home"
     ;;
+  --install-and-apply-one)
+    install_guardian "$target_user" "$target_uid" "$target_home"
+    apply_desired_state "$target_user" "$target_uid" "$target_home" "$override_key" "$override_enabled"
+    ;;
   --apply-now|--tick)
     apply_desired_state "$target_user" "$target_uid" "$target_home"
+    ;;
+  --apply-one)
+    apply_desired_state "$target_user" "$target_uid" "$target_home" "$override_key" "$override_enabled"
     ;;
   *)
     printf '%s\n' "applegate-guardian: unknown action '$action'" >&2

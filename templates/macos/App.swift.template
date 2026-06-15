@@ -234,14 +234,19 @@ final class AppModel: ObservableObject {
     toggleOverrides[key] = enabled
     defer { isBusy = false }
     do {
-      _ = try await runBundledScript(named: "applegate-backend", args: ["set-desired", key.rawValue, enabled ? "true" : "false"])
-      if key == .downloadQuarantine {
+      switch key {
+      case .downloadQuarantine:
+        _ = try await runBundledScript(named: "applegate-backend", args: ["set-desired", key.rawValue, enabled ? "true" : "false"])
         _ = try await runBundledScript(named: "applegate-backend", args: ["apply-local", key.rawValue, enabled ? "true" : "false"])
-      }
-      if key == .gatekeeperAssessments {
-        try await runPrivilegedGuardian(applyNow: true)
-      } else if status?.guardian.installed == false {
-        try await runPrivilegedGuardian(applyNow: true)
+        if status?.guardian.installed == false {
+          try await runPrivilegedGuardian(action: .install)
+        }
+      case .gatekeeperAssessments, .backgroundSecurityUpdates:
+        let action: GuardianAction = (status?.guardian.installed == true)
+          ? .applyOne(key: key, enabled: enabled)
+          : .installAndApplyOne(key: key, enabled: enabled)
+        try await runPrivilegedGuardian(action: action)
+        _ = try await runBundledScript(named: "applegate-backend", args: ["set-desired", key.rawValue, enabled ? "true" : "false"])
       }
       message = successMessage(for: key, enabled: enabled)
       errorMessage = ""
@@ -249,6 +254,7 @@ final class AppModel: ObservableObject {
     } catch {
       toggleOverrides[key] = nil
       errorMessage = error.localizedDescription
+      await loadStatus()
     }
   }
 
@@ -256,7 +262,7 @@ final class AppModel: ObservableObject {
     isBusy = true
     defer { isBusy = false }
     do {
-      try await runPrivilegedGuardian(applyNow: applyNow)
+      try await runPrivilegedGuardian(action: applyNow ? .installAndApply : .install)
       message = "Installed the AppleGate guardian."
       errorMessage = ""
     } catch {
@@ -280,14 +286,33 @@ final class AppModel: ObservableObject {
     return try await runProcess(executable: "/bin/sh", arguments: [url.path] + args)
   }
 
-  private func runPrivilegedGuardian(applyNow: Bool) async throws {
+  private enum GuardianAction {
+    case install
+    case installAndApply
+    case installAndApplyOne(key: ProtectionKey, enabled: Bool)
+    case applyOne(key: ProtectionKey, enabled: Bool)
+
+    var arguments: [String] {
+      switch self {
+      case .install:
+        return ["--install"]
+      case .installAndApply:
+        return ["--install-and-apply"]
+      case let .installAndApplyOne(key, enabled):
+        return ["--install-and-apply-one", key.rawValue, enabled ? "true" : "false"]
+      case let .applyOne(key, enabled):
+        return ["--apply-one", key.rawValue, enabled ? "true" : "false"]
+      }
+    }
+  }
+
+  private func runPrivilegedGuardian(action: GuardianAction) async throws {
     let url = try bundledResourceURL(named: "applegate-guardian", extension: "sh")
-    let action = applyNow ? "--install-and-apply" : "--install"
     let username = NSUserName()
     let uid = String(getuid())
     let home = FileManager.default.homeDirectoryForCurrentUser.path
-    let command = ["/bin/sh", url.path, action, username, uid, home].map(shellQuote).joined(separator: " ")
-    let source = "do shell script " + appleScriptStringLiteral(command) + " with administrator privileges"
+    let command = ["/bin/sh", url.path] + action.arguments + [username, uid, home]
+    let source = "do shell script " + appleScriptStringLiteral(command.map(shellQuote).joined(separator: " ")) + " with administrator privileges"
     _ = try await runProcess(executable: "/usr/bin/osascript", arguments: ["-e", source])
   }
 

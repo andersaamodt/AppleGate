@@ -44,4 +44,11 @@ grep 'systempolicy enabled=no' "$APPLEGATE_TEST_LOG"
 grep 'defaults write com.apple.LaunchServices LSQuarantine -bool false' "$APPLEGATE_TEST_LOG"
 plutil -extract enabled raw -o - "$APPLEGATE_SYSTEMPOLICY_PREFS" | grep '^no$'
 
+: > "$APPLEGATE_TEST_LOG"
+sh "$project_dir/scripts/applegate-guardian.sh" --apply-one gatekeeper_assessments true anderson 501 "$tmpdir/home" >/dev/null
+grep 'spctl --global-enable' "$APPLEGATE_TEST_LOG"
+grep 'systempolicy enabled=yes' "$APPLEGATE_TEST_LOG"
+grep '^gatekeeper_assessments=0$' "$tmpdir/home/applegate/config/desired-state.env"
+plutil -extract enabled raw -o - "$APPLEGATE_SYSTEMPOLICY_PREFS" | grep '^yes$'
+
 printf '%s\n' "ok"
