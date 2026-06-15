@@ -55,9 +55,7 @@ cat > "$app_root/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
-if command -v codesign >/dev/null 2>&1; then
-  codesign --force --deep --sign - --identifier com.applegate.app "$app_root" >/dev/null 2>&1 || true
-fi
+applegate_ensure_macos_bundle_signature "$app_root"
 
 rm -f "$zip_path"
 (

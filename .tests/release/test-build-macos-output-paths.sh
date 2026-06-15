@@ -6,11 +6,13 @@ ROOT_DIR=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd -P)
 # shellcheck source=tools/release/common.sh
 . "$ROOT_DIR/tools/release/common.sh"
 
-TMPDIR_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/applegate-output-paths.XXXXXX")
+TMPDIR_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/applegate/test-scratch/output-paths"
 cleanup() {
   rm -rf "$TMPDIR_ROOT"
 }
 trap cleanup EXIT HUP INT TERM
+rm -rf "$TMPDIR_ROOT"
+mkdir -p "$TMPDIR_ROOT"
 
 XDG_STATE_HOME="$TMPDIR_ROOT/state"
 HOME="/Users/andersaamodt"
@@ -44,6 +46,7 @@ expected_package="$expected_generated/macos"
 grep -F 'out_dir=${1-$(applegate_packaging_dist_dir)}' "$ROOT_DIR/tools/release/build-macos-app.sh" >/dev/null
 grep -F 'scratch_path=$(applegate_packaging_scratch_dir)' "$ROOT_DIR/tools/release/build-macos-app.sh" >/dev/null
 grep -F 'package_dir=$(applegate_native_macos_package_dir)' "$ROOT_DIR/tools/release/build-macos-app.sh" >/dev/null
+grep -F 'applegate_ensure_macos_bundle_signature "$app_root"' "$ROOT_DIR/tools/release/build-macos-app.sh" >/dev/null
 grep -F 'generated_root=$(applegate_generated_root)' "$ROOT_DIR/scripts/render-native-desktop.sh" >/dev/null
 
 if grep -F '$ROOT_DIR/dist' "$ROOT_DIR/tools/release/build-macos-app.sh" >/dev/null ||
@@ -57,5 +60,42 @@ if grep -F 'legacy_generated_root="$project_dir/generated"' "$ROOT_DIR/scripts/r
   printf '%s\n' 'repo-local generated native output defaults must not be present' >&2
   exit 1
 fi
+
+security_stub="$TMPDIR_ROOT/bin/security"
+mkdir -p "$TMPDIR_ROOT/bin"
+cat >"$security_stub" <<'SH'
+#!/bin/sh
+set -eu
+case "$*" in
+  *'Artificer Local Development Code Signing'*)
+    exit 0
+    ;;
+esac
+exit 1
+SH
+chmod +x "$security_stub"
+
+detected_identity=$(PATH="$TMPDIR_ROOT/bin:/usr/bin:/bin:/usr/sbin:/sbin" applegate_macos_codesign_identity)
+[ "$detected_identity" = "Artificer Local Development Code Signing" ] || {
+  printf '%s\n' "expected dedicated local signing identity, got $detected_identity" >&2
+  exit 1
+}
+
+override_identity=$(PATH="$TMPDIR_ROOT/bin:/usr/bin:/bin:/usr/sbin:/sbin" WIZARDRY_CODESIGN_IDENTITY="Manual Identity" applegate_macos_codesign_identity)
+[ "$override_identity" = "Manual Identity" ] || {
+  printf '%s\n' "expected manual signing identity override, got $override_identity" >&2
+  exit 1
+}
+
+cat >"$security_stub" <<'SH'
+#!/bin/sh
+set -eu
+exit 1
+SH
+fallback_identity=$(PATH="$TMPDIR_ROOT/bin:/usr/bin:/bin:/usr/sbin:/sbin" applegate_macos_codesign_identity)
+[ "$fallback_identity" = "-" ] || {
+  printf '%s\n' "expected ad-hoc signing fallback, got $fallback_identity" >&2
+  exit 1
+}
 
 printf '%s\n' 'applegate macOS output path checks passed'
