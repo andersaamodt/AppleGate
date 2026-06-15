@@ -37,6 +37,12 @@ sh "$project_dir/scripts/applegate-guardian.sh" --install anderson 501 "$tmpdir/
 [ -f "$tmpdir/launchd/com.applegate.guardian.plist" ]
 grep 'com.applegate.guardian' "$tmpdir/launchd/com.applegate.guardian.plist"
 grep "$tmpdir/home" "$tmpdir/launchd/com.applegate.guardian.plist"
+grep '<string>--tick</string>' "$tmpdir/launchd/com.applegate.guardian.plist"
+grep '<integer>3600</integer>' "$tmpdir/launchd/com.applegate.guardian.plist"
+if grep '<string>/bin/sh</string>' "$tmpdir/launchd/com.applegate.guardian.plist"; then
+  printf '%s\n' 'guardian launch daemon should run the installed guardian script directly' >&2
+  exit 1
+fi
 
 sh "$project_dir/scripts/applegate-guardian.sh" --apply-now anderson 501 "$tmpdir/home" >/dev/null
 grep 'spctl --global-disable' "$APPLEGATE_TEST_LOG"
@@ -63,14 +69,21 @@ APPLEGATE_SPCTL="$tmpdir/spctl-fail" \
 APPLEGATE_TEST_SKIP_SYSTEMPOLICY_PREFS=1 \
 APPLEGATE_GATEKEEPER_BACKOFF_SECONDS=600 \
   sh "$project_dir/scripts/applegate-guardian.sh" --tick anderson 501 "$tmpdir/home" >/dev/null
+if grep 'spctl --global-disable' "$APPLEGATE_TEST_LOG"; then
+  printf '%s\n' 'guardian periodic tick must not call spctl' >&2
+  exit 1
+fi
+grep 'skipped gatekeeper apply during periodic tick' "$APPLEGATE_SYSTEM_ROOT/guardian.log"
+
+: > "$APPLEGATE_TEST_LOG"
 APPLEGATE_TEST_SKIP_SPCTL=0 \
 APPLEGATE_SPCTL="$tmpdir/spctl-fail" \
 APPLEGATE_TEST_SKIP_SYSTEMPOLICY_PREFS=1 \
 APPLEGATE_GATEKEEPER_BACKOFF_SECONDS=600 \
-  sh "$project_dir/scripts/applegate-guardian.sh" --tick anderson 501 "$tmpdir/home" >/dev/null
+  sh "$project_dir/scripts/applegate-guardian.sh" --apply-now anderson 501 "$tmpdir/home" >/dev/null
 disable_count=$(grep -c 'spctl --global-disable' "$APPLEGATE_TEST_LOG" || true)
 [ "$disable_count" = 1 ] || {
-  printf '%s\n' "guardian did not back off failed gatekeeper apply; count=$disable_count" >&2
+  printf '%s\n' "guardian explicit apply did not attempt gatekeeper change once; count=$disable_count" >&2
   exit 1
 }
 

@@ -180,7 +180,6 @@ install_guardian() {
   <key>Label</key><string>$guardian_label</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/sh</string>
     <string>$installed_script</string>
     <string>--tick</string>
     <string>$install_user</string>
@@ -188,7 +187,7 @@ install_guardian() {
     <string>$install_home</string>
   </array>
   <key>RunAtLoad</key><true/>
-  <key>StartInterval</key><integer>30</integer>
+  <key>StartInterval</key><integer>3600</integer>
   <key>StandardOutPath</key><string>$log_path</string>
   <key>StandardErrorPath</key><string>$log_path</string>
 </dict></plist>
@@ -275,8 +274,8 @@ apply_desired_state() {
 
   gatekeeper_current=$(plist_bool "$systempolicy_prefs" enabled 2>/dev/null || printf 'unknown\n')
   if [ "$gatekeeper_current" != "$gatekeeper_desired" ]; then
-    if [ "$action" = "--tick" ] && backoff_active gatekeeper "$gatekeeper_backoff_seconds"; then
-      log_line "skipped gatekeeper apply during backoff user=$target_user uid=$target_uid"
+    if [ "$action" = "--tick" ]; then
+      log_line "skipped gatekeeper apply during periodic tick user=$target_user uid=$target_uid desired=$gatekeeper_desired current=$gatekeeper_current"
     elif [ "$gatekeeper_desired" = 1 ]; then
       record_test_command "spctl --global-enable"
       if [ "${APPLEGATE_TEST_SKIP_SPCTL:-0}" != 1 ]; then
