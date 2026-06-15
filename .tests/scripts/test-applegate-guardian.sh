@@ -45,6 +45,37 @@ grep 'defaults write com.apple.LaunchServices LSQuarantine -bool false' "$APPLEG
 plutil -extract enabled raw -o - "$APPLEGATE_SYSTEMPOLICY_PREFS" | grep '^no$'
 
 : > "$APPLEGATE_TEST_LOG"
+sh "$project_dir/scripts/applegate-guardian.sh" --apply-now anderson 501 "$tmpdir/home" >/dev/null
+if grep 'spctl --global-disable' "$APPLEGATE_TEST_LOG"; then
+  printf '%s\n' 'guardian reapplied gatekeeper despite matching desired state' >&2
+  exit 1
+fi
+
+cat > "$tmpdir/spctl-fail" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$tmpdir/spctl-fail"
+plutil -replace enabled -string yes "$APPLEGATE_SYSTEMPOLICY_PREFS"
+: > "$APPLEGATE_TEST_LOG"
+APPLEGATE_TEST_SKIP_SPCTL=0 \
+APPLEGATE_SPCTL="$tmpdir/spctl-fail" \
+APPLEGATE_TEST_SKIP_SYSTEMPOLICY_PREFS=1 \
+APPLEGATE_GATEKEEPER_BACKOFF_SECONDS=600 \
+  sh "$project_dir/scripts/applegate-guardian.sh" --tick anderson 501 "$tmpdir/home" >/dev/null
+APPLEGATE_TEST_SKIP_SPCTL=0 \
+APPLEGATE_SPCTL="$tmpdir/spctl-fail" \
+APPLEGATE_TEST_SKIP_SYSTEMPOLICY_PREFS=1 \
+APPLEGATE_GATEKEEPER_BACKOFF_SECONDS=600 \
+  sh "$project_dir/scripts/applegate-guardian.sh" --tick anderson 501 "$tmpdir/home" >/dev/null
+disable_count=$(grep -c 'spctl --global-disable' "$APPLEGATE_TEST_LOG" || true)
+[ "$disable_count" = 1 ] || {
+  printf '%s\n' "guardian did not back off failed gatekeeper apply; count=$disable_count" >&2
+  exit 1
+}
+
+plutil -replace enabled -string no "$APPLEGATE_SYSTEMPOLICY_PREFS"
+: > "$APPLEGATE_TEST_LOG"
 sh "$project_dir/scripts/applegate-guardian.sh" --apply-one gatekeeper_assessments true anderson 501 "$tmpdir/home" >/dev/null
 grep 'spctl --global-enable' "$APPLEGATE_TEST_LOG"
 grep 'systempolicy enabled=yes' "$APPLEGATE_TEST_LOG"

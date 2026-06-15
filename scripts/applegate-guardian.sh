@@ -33,8 +33,10 @@ guardian_label=com.applegate.guardian
 installed_script="$system_root/applegate-guardian.sh"
 plist_path="$launchd_dir/$guardian_label.plist"
 log_path="$system_root/guardian.log"
+backoff_dir="$system_root/backoff"
 systempolicy_prefs=${APPLEGATE_SYSTEMPOLICY_PREFS:-/var/db/SystemPolicyConfiguration/SystemPolicy-prefs.plist}
 softwareupdate_domain=${APPLEGATE_SOFTWAREUPDATE_DOMAIN:-/Library/Preferences/com.apple.SoftwareUpdate}
+gatekeeper_backoff_seconds=${APPLEGATE_GATEKEEPER_BACKOFF_SECONDS:-600}
 
 timestamp() {
   date '+%Y-%m-%d %H:%M:%S'
@@ -43,6 +45,39 @@ timestamp() {
 log_line() {
   mkdir -p "$system_root"
   printf '%s %s\n' "$(timestamp)" "$1" >> "$log_path"
+}
+
+epoch_seconds() {
+  date '+%s'
+}
+
+backoff_path() {
+  key=$1
+  mkdir -p "$backoff_dir"
+  printf '%s\n' "$backoff_dir/$key.last-failure"
+}
+
+backoff_active() {
+  key=$1
+  seconds=$2
+  path=$(backoff_path "$key")
+  [ -f "$path" ] || return 1
+  last=$(cat "$path" 2>/dev/null || printf '')
+  case $last in ''|*[!0-9]*) return 1 ;; esac
+  now=$(epoch_seconds)
+  [ $((now - last)) -lt "$seconds" ]
+}
+
+record_backoff_failure() {
+  key=$1
+  path=$(backoff_path "$key")
+  printf '%s\n' "$(epoch_seconds)" > "$path"
+}
+
+clear_backoff_failure() {
+  key=$1
+  path=$(backoff_path "$key")
+  rm -f "$path" >/dev/null 2>&1 || true
 }
 
 record_test_command() {
@@ -64,6 +99,42 @@ read_key_value_file() {
   key=$2
   [ -f "$file" ] || return 1
   awk -F= -v wanted="$key" '$1 == wanted { print substr($0, index($0, "=") + 1); found = 1 } END { exit found ? 0 : 1 }' "$file"
+}
+
+plist_bool() {
+  plist_file=$1
+  key=$2
+  [ -f "$plist_file" ] || return 1
+  value=$("$plutil_cmd" -extract "$key" raw -o - "$plist_file" 2>/dev/null || true)
+  case $value in
+    yes|true|1) printf '1\n' ;;
+    no|false|0) printf '0\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+defaults_bool_for_user() {
+  target_user=$1
+  target_home=$2
+  domain=$3
+  key=$4
+  value=$("$sudo_cmd" -u "$target_user" env HOME="$target_home" "$defaults_cmd" read "$domain" "$key" 2>/dev/null || true)
+  case $value in
+    1|true|TRUE|yes|YES) printf '1\n' ;;
+    0|false|FALSE|no|NO) printf '0\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+defaults_bool_system() {
+  domain=$1
+  key=$2
+  value=$("$defaults_cmd" read "$domain" "$key" 2>/dev/null || true)
+  case $value in
+    1|true|TRUE|yes|YES) printf '1\n' ;;
+    0|false|FALSE|no|NO) printf '0\n' ;;
+    *) return 1 ;;
+  esac
 }
 
 desired_file_for_home() {
@@ -202,30 +273,51 @@ apply_desired_state() {
   quarantine_desired=$(resolved_desired_bool "$desired_file" download_quarantine "$override_key" "$override_enabled" 1)
   config_data_desired=$(resolved_desired_bool "$desired_file" background_security_updates "$override_key" "$override_enabled" 1)
 
-  if [ "$gatekeeper_desired" = 1 ]; then
-    record_test_command "spctl --global-enable"
-    if [ "${APPLEGATE_TEST_SKIP_SPCTL:-0}" != 1 ]; then
-      "$spctl_cmd" --global-enable >/dev/null 2>&1 || log_line "failed gatekeeper enable for user=$target_user uid=$target_uid"
+  gatekeeper_current=$(plist_bool "$systempolicy_prefs" enabled 2>/dev/null || printf 'unknown\n')
+  if [ "$gatekeeper_current" != "$gatekeeper_desired" ]; then
+    if [ "$action" = "--tick" ] && backoff_active gatekeeper "$gatekeeper_backoff_seconds"; then
+      log_line "skipped gatekeeper apply during backoff user=$target_user uid=$target_uid"
+    elif [ "$gatekeeper_desired" = 1 ]; then
+      record_test_command "spctl --global-enable"
+      if [ "${APPLEGATE_TEST_SKIP_SPCTL:-0}" != 1 ]; then
+        if "$spctl_cmd" --global-enable >/dev/null 2>&1; then
+          clear_backoff_failure gatekeeper
+        else
+          record_backoff_failure gatekeeper
+          log_line "failed gatekeeper enable for user=$target_user uid=$target_uid"
+        fi
+      fi
+      set_systempolicy_enabled yes || log_line "failed system policy prefs enable for user=$target_user uid=$target_uid"
+    else
+      record_test_command "spctl --global-disable"
+      if [ "${APPLEGATE_TEST_SKIP_SPCTL:-0}" != 1 ]; then
+        if "$spctl_cmd" --global-disable >/dev/null 2>&1; then
+          clear_backoff_failure gatekeeper
+        else
+          record_backoff_failure gatekeeper
+          log_line "failed gatekeeper disable for user=$target_user uid=$target_uid"
+        fi
+      fi
+      set_systempolicy_enabled no || log_line "failed system policy prefs disable for user=$target_user uid=$target_uid"
     fi
-    set_systempolicy_enabled yes || log_line "failed system policy prefs enable for user=$target_user uid=$target_uid"
-  else
-    record_test_command "spctl --global-disable"
-    if [ "${APPLEGATE_TEST_SKIP_SPCTL:-0}" != 1 ]; then
-      "$spctl_cmd" --global-disable >/dev/null 2>&1 || log_line "failed gatekeeper disable for user=$target_user uid=$target_uid"
-    fi
-    set_systempolicy_enabled no || log_line "failed system policy prefs disable for user=$target_user uid=$target_uid"
   fi
 
-  if apply_quarantine_pref "$target_user" "$target_home" "$quarantine_desired" >/dev/null 2>&1; then
-    :
-  else
-    log_line "failed quarantine apply for user=$target_user uid=$target_uid"
+  quarantine_current=$(defaults_bool_for_user "$target_user" "$target_home" com.apple.LaunchServices LSQuarantine 2>/dev/null || printf 'unknown\n')
+  if [ "$quarantine_current" != "$quarantine_desired" ]; then
+    if apply_quarantine_pref "$target_user" "$target_home" "$quarantine_desired" >/dev/null 2>&1; then
+      :
+    else
+      log_line "failed quarantine apply for user=$target_user uid=$target_uid"
+    fi
   fi
 
-  if apply_config_data_pref "$config_data_desired" >/dev/null 2>&1; then
-    :
-  else
-    log_line "failed config data apply for user=$target_user uid=$target_uid"
+  config_data_current=$(defaults_bool_system "$softwareupdate_domain" ConfigDataInstall 2>/dev/null || printf 'unknown\n')
+  if [ "$config_data_current" != "$config_data_desired" ]; then
+    if apply_config_data_pref "$config_data_desired" >/dev/null 2>&1; then
+      :
+    else
+      log_line "failed config data apply for user=$target_user uid=$target_uid"
+    fi
   fi
 
   log_line "applied state gatekeeper=$gatekeeper_desired quarantine=$quarantine_desired config_data=$config_data_desired user=$target_user uid=$target_uid"
