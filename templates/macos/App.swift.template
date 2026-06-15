@@ -569,12 +569,12 @@ private struct RootView: View {
         feature: "Gatekeeper",
         accessBadge: "Admin",
         description: "Blocks running unauthorized apps and can falsely claim an app is corrupt when it is merely not authorized by Apple.",
-        annoyance: .high,
+        annoyance: "Frequently blocks normal app launching and shows misleading corruption/trash warnings.",
         closedSource: true,
         easilyDisabled: true,
         builtInDisable: true,
         forceDisable: true,
-        benefit: .medium,
+        benefit: "Stops some obviously unsigned or unnotarized software from launching by default.",
         recommendation: "Disable if annoying",
         control: .toggle(
           liveEnabled: model.liveEnabled(.gatekeeperAssessments),
@@ -590,12 +590,12 @@ private struct RootView: View {
         feature: "Download Quarantine",
         accessBadge: nil,
         description: "Tags downloaded files so macOS can show warnings and extra scrutiny before launch.",
-        annoyance: .high,
+        annoyance: "Adds warning friction to many downloaded apps and files before first open.",
         closedSource: true,
         easilyDisabled: true,
         builtInDisable: true,
         forceDisable: true,
-        benefit: .low,
+        benefit: "Gives basic provenance warnings for newly downloaded files.",
         recommendation: "Power-users may disable",
         control: .toggle(
           liveEnabled: model.liveEnabled(.downloadQuarantine),
@@ -611,12 +611,12 @@ private struct RootView: View {
         feature: "Background Security Updates",
         accessBadge: "Admin",
         description: "Silently installs Apple security policy, malware-signature, and related security configuration updates in the background, including settings Apple may later tighten again.",
-        annoyance: .medium,
+        annoyance: "Lets Apple silently change security policy and enforcement in the background.",
         closedSource: true,
         easilyDisabled: true,
         builtInDisable: true,
         forceDisable: true,
-        benefit: .medium,
+        benefit: "Delivers XProtect/config-data updates without waiting for full OS upgrades.",
         recommendation: "Power-users may disable",
         control: .toggle(
           liveEnabled: model.liveEnabled(.backgroundSecurityUpdates),
@@ -632,38 +632,25 @@ private struct RootView: View {
         feature: "App Notarization",
         accessBadge: nil,
         description: "Requires Apple-scanned approval for smooth app launches, but mostly tracks Gatekeeper behavior.",
-        annoyance: .medium,
+        annoyance: "Creates extra Apple approval friction for distributing and launching apps.",
         closedSource: true,
         easilyDisabled: true,
         builtInDisable: true,
         forceDisable: true,
-        benefit: .medium,
+        benefit: "Catches some known-bad software and makes launch provenance more traceable.",
         recommendation: "Follows Gatekeeper",
         control: .state(label: status.notarization.statusLabel ?? (status.notarization.enabled ? "On" : "Off"))
-      ),
-      FeatureTableRowData(
-        feature: "Library Validation",
-        accessBadge: nil,
-        description: "Prevents hardened apps from loading unsigned or unexpected libraries.",
-        annoyance: .medium,
-        closedSource: true,
-        easilyDisabled: false,
-        builtInDisable: false,
-        forceDisable: true,
-        benefit: .medium,
-        recommendation: "Power-users disable",
-        control: .state(label: status.libraryValidation.statusLabel ?? (status.libraryValidation.enabled ? "On" : "Off"))
       ),
       FeatureTableRowData(
         feature: "Gatekeeper Revocation Checks",
         accessBadge: nil,
         description: "Can later block apps whose signing or notarization has been revoked by Apple.",
-        annoyance: .medium,
+        annoyance: "Lets Apple later yank trust from software you already chose to run.",
         closedSource: true,
         easilyDisabled: false,
         builtInDisable: false,
         forceDisable: true,
-        benefit: .medium,
+        benefit: "Can cut off compromised or abused signing identities after the fact.",
         recommendation: "Power-users may disable",
         control: .state(label: status.xprotectAndRevocation.statusLabel ?? (status.xprotectAndRevocation.enabled ? "On" : "Off"))
       ),
@@ -671,25 +658,38 @@ private struct RootView: View {
         feature: "Mandatory App Code Signing",
         accessBadge: nil,
         description: "Requires signed code for many protected app capabilities and trust chains.",
-        annoyance: .medium,
+        annoyance: "Pushes developers toward Apple-controlled signing and trust infrastructure.",
         closedSource: true,
         easilyDisabled: false,
         builtInDisable: false,
         forceDisable: true,
-        benefit: .medium,
+        benefit: "Makes tampering and unsigned replacement of trusted app code harder.",
         recommendation: "Power-users disable",
         control: .state(label: status.mandatoryCodeSigning.statusLabel ?? (status.mandatoryCodeSigning.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "Library Validation",
+        accessBadge: nil,
+        description: "Prevents hardened apps from loading unsigned or unexpected libraries.",
+        annoyance: "Blocks injection and plugin tricks that some advanced users intentionally want.",
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        benefit: "Stops many library-injection and dylib-hijack paths inside hardened apps.",
+        recommendation: "Power-users disable",
+        control: .state(label: status.libraryValidation.statusLabel ?? (status.libraryValidation.enabled ? "On" : "Off"))
       ),
       FeatureTableRowData(
         feature: "XProtect",
         accessBadge: nil,
         description: "Blocks known malware with Apple-managed signatures and checks.",
-        annoyance: .low,
+        annoyance: "Usually invisible unless it blocks malware or something suspicious.",
         closedSource: true,
         easilyDisabled: false,
         builtInDisable: false,
         forceDisable: true,
-        benefit: .high,
+        benefit: "Provides real built-in malware signature blocking with little normal-user friction.",
         recommendation: "Keep",
         control: .state(label: status.xprotect.statusLabel ?? (status.xprotect.enabled ? "On" : "Off"))
       ),
@@ -697,12 +697,12 @@ private struct RootView: View {
         feature: "XProtect Remediator",
         accessBadge: nil,
         description: "Removes known malware in the background using Apple-managed remediation jobs.",
-        annoyance: .low,
+        annoyance: "Usually invisible unless it intervenes against detected malware.",
         closedSource: true,
         easilyDisabled: false,
         builtInDisable: false,
         forceDisable: true,
-        benefit: .high,
+        benefit: "Gives Apple a built-in way to clean up some known malware families automatically.",
         recommendation: "Keep",
         control: .state(label: status.xprotectRemediator.statusLabel ?? (status.xprotectRemediator.enabled ? "On" : "Off"))
       ),
@@ -710,12 +710,12 @@ private struct RootView: View {
         feature: "App Sandbox",
         accessBadge: nil,
         description: "Limits what sandboxed apps can access once they are running.",
-        annoyance: .low,
+        annoyance: "Mostly affects what apps can do internally rather than interrupting the user.",
         closedSource: true,
         easilyDisabled: false,
         builtInDisable: false,
         forceDisable: false,
-        benefit: .high,
+        benefit: "Contains damage from compromised or overreaching sandboxed apps.",
         recommendation: "Keep",
         control: .state(label: status.appSandbox.statusLabel ?? (status.appSandbox.enabled ? "On" : "Off"))
       ),
@@ -723,12 +723,12 @@ private struct RootView: View {
         feature: "Background Task Management",
         accessBadge: nil,
         description: "Asks before apps add login items or background tasks.",
-        annoyance: .low,
+        annoyance: "Only occasionally prompts when software wants persistent background startup access.",
         closedSource: true,
         easilyDisabled: false,
         builtInDisable: false,
         forceDisable: true,
-        benefit: .high,
+        benefit: "Protects your startup/background task list from silent persistence grabs.",
         recommendation: "Keep",
         control: .state(label: status.backgroundTaskManagement.statusLabel ?? (status.backgroundTaskManagement.enabled ? "On" : "Off"))
       ),
@@ -736,12 +736,12 @@ private struct RootView: View {
         feature: "TCC",
         accessBadge: nil,
         description: "Prompts before apps can access files, camera, microphone, Accessibility, Automation, and similar powers.",
-        annoyance: .medium,
+        annoyance: "Permission prompts can be frequent and sometimes confusing, especially for power workflows.",
         closedSource: true,
         easilyDisabled: false,
         builtInDisable: false,
         forceDisable: true,
-        benefit: .high,
+        benefit: "Protects sensitive device features and private data behind explicit per-app consent.",
         recommendation: "Keep",
         control: .state(label: status.tcc.statusLabel ?? (status.tcc.enabled ? "On" : "Off"))
       ),
@@ -749,12 +749,12 @@ private struct RootView: View {
         feature: "Kernel Extension User Consent",
         accessBadge: nil,
         description: "Blocks older kernel extensions until the user explicitly approves them.",
-        annoyance: .medium,
+        annoyance: "Can be frustrating when you intentionally install older low-level drivers or tools.",
         closedSource: true,
         easilyDisabled: false,
         builtInDisable: false,
         forceDisable: true,
-        benefit: .high,
+        benefit: "Adds friction before third-party kernel code gets deep system access.",
         recommendation: "Keep",
         control: .state(label: status.kernelExtensionUserConsent.statusLabel ?? (status.kernelExtensionUserConsent.enabled ? "On" : "Off"))
       ),
@@ -762,12 +762,12 @@ private struct RootView: View {
         feature: "AMFI",
         accessBadge: nil,
         description: "Enforces kernel-level code-signing rules and related execution restrictions.",
-        annoyance: .medium,
+        annoyance: "Restricts low-level system hacking, unsigned code tricks, and some advanced tooling paths.",
         closedSource: true,
         easilyDisabled: false,
         builtInDisable: false,
         forceDisable: true,
-        benefit: .high,
+        benefit: "Provides a major low-level code integrity boundary across the system.",
         recommendation: "Keep",
         control: .state(label: status.amfi.statusLabel ?? (status.amfi.enabled ? "On" : "Off"))
       ),
@@ -775,12 +775,12 @@ private struct RootView: View {
         feature: "System Integrity Protection",
         accessBadge: nil,
         description: "Prevents even root from changing protected system areas and core OS behavior.",
-        annoyance: .medium,
+        annoyance: "Blocks deep system modification even for administrators and advanced users.",
         closedSource: true,
         easilyDisabled: false,
         builtInDisable: true,
         forceDisable: true,
-        benefit: .high,
+        benefit: "Stops a large class of persistent system tampering and root-level damage.",
         recommendation: "Keep",
         control: .state(label: status.systemIntegrityProtection.statusLabel ?? (status.systemIntegrityProtection.enabled ? "On" : "Off"))
       ),
@@ -788,12 +788,12 @@ private struct RootView: View {
         feature: "Sealed System Volume",
         accessBadge: nil,
         description: "Cryptographically seals the system partition so it cannot be silently modified.",
-        annoyance: .medium,
+        annoyance: "Gets in the way if you intentionally want to patch or customize the base OS.",
         closedSource: true,
         easilyDisabled: false,
         builtInDisable: true,
         forceDisable: true,
-        benefit: .high,
+        benefit: "Makes silent modification of the OS itself much harder.",
         recommendation: "Keep",
         control: .state(label: status.sealedSystemVolume.statusLabel ?? (status.sealedSystemVolume.enabled ? "On" : "Off"))
       ),
@@ -801,12 +801,12 @@ private struct RootView: View {
         feature: "Lockdown Mode",
         accessBadge: nil,
         description: "Applies extreme restrictions intended for users at high risk of targeted attack.",
-        annoyance: .high,
+        annoyance: "Breaks or restricts many normal workflows and app features when enabled.",
         closedSource: true,
         easilyDisabled: true,
         builtInDisable: true,
         forceDisable: true,
-        benefit: .variable,
+        benefit: "Can materially reduce attack surface for people at serious targeted-risk.",
         recommendation: "Keep off",
         control: .state(label: status.lockdownMode.statusLabel ?? (status.lockdownMode.enabled ? "On" : "Off"))
       )
@@ -905,10 +905,10 @@ private enum FeatureTableColumn {
   static let feature: CGFloat = 170
   static let description: CGFloat = 330
   static let binary: CGFloat = 70
-  static let level: CGFloat = 86
+  static let detail: CGFloat = 220
   static let recommendation: CGFloat = 160
   static let control: CGFloat = 230
-  static let totalWidth: CGFloat = feature + description + binary * 4 + level * 2 + recommendation + control + 152
+  static let totalWidth: CGFloat = feature + description + binary * 4 + detail * 2 + recommendation + control + 152
 }
 
 private struct FeatureTableRowData: Identifiable {
@@ -917,13 +917,6 @@ private struct FeatureTableRowData: Identifiable {
     case keepOff
     case cautionaryOff
     case neutral
-  }
-
-  enum Level: String {
-    case low = "Low"
-    case medium = "Medium"
-    case high = "High"
-    case variable = "Varies"
   }
 
   enum Control {
@@ -943,12 +936,12 @@ private struct FeatureTableRowData: Identifiable {
   var feature: String
   var accessBadge: String?
   var description: String
-  var annoyance: Level
+  var annoyance: String
   var closedSource: Bool
   var easilyDisabled: Bool
   var builtInDisable: Bool
   var forceDisable: Bool
-  var benefit: Level
+  var benefit: String
   var recommendation: String
   var control: Control
 }
@@ -976,8 +969,8 @@ private struct FeatureTable: View {
       TableHeaderCell(text: "Easy Disable", width: FeatureTableColumn.binary, alignment: .center)
       TableHeaderCell(text: "Can Disable", width: FeatureTableColumn.binary, alignment: .center)
       TableHeaderCell(text: "Can Force Disable", width: FeatureTableColumn.binary, alignment: .center)
-      TableHeaderCell(text: "Annoyance", width: FeatureTableColumn.level, alignment: .center)
-      TableHeaderCell(text: "Benefit", width: FeatureTableColumn.level, alignment: .center)
+      TableHeaderCell(text: "Annoyance", width: FeatureTableColumn.detail, alignment: .center)
+      TableHeaderCell(text: "Benefit", width: FeatureTableColumn.detail, alignment: .center)
       TableHeaderCell(text: "Recommendation", width: FeatureTableColumn.recommendation, alignment: .center)
       TableHeaderCell(text: "State", width: FeatureTableColumn.control, alignment: .center)
     }
@@ -1000,8 +993,14 @@ private struct FeatureTableRow: View {
       BinaryCell(value: row.easilyDisabled, favorableWhenTrue: true)
       BinaryCell(value: row.builtInDisable, favorableWhenTrue: true)
       BinaryCell(value: row.forceDisable, favorableWhenTrue: true)
-      LevelCell(level: row.annoyance, meaning: .annoyance)
-      LevelCell(level: row.benefit, meaning: .benefit)
+      Text(row.annoyance)
+        .font(.system(size: 13))
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: FeatureTableColumn.detail, alignment: .leading)
+      Text(row.benefit)
+        .font(.system(size: 13))
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: FeatureTableColumn.detail, alignment: .leading)
       Text(row.recommendation)
         .font(.system(size: 13, weight: .semibold))
         .fixedSize(horizontal: false, vertical: true)
@@ -1010,48 +1009,6 @@ private struct FeatureTableRow: View {
         .frame(width: FeatureTableColumn.control, alignment: .trailing)
     }
     .padding(.vertical, 10)
-  }
-}
-
-private struct LevelCell: View {
-  enum Meaning {
-    case annoyance
-    case benefit
-  }
-
-  var level: FeatureTableRowData.Level
-  var meaning: Meaning
-
-  private var style: StatusPill.Style {
-    switch meaning {
-    case .annoyance:
-      switch level {
-      case .low:
-        return .positive
-      case .medium:
-        return .caution
-      case .high:
-        return .negative
-      case .variable:
-        return .neutral
-      }
-    case .benefit:
-      switch level {
-      case .low:
-        return .neutral
-      case .medium:
-        return .caution
-      case .high:
-        return .positive
-      case .variable:
-        return .neutral
-      }
-    }
-  }
-
-  var body: some View {
-    StatusPill(text: level.rawValue, style: style)
-      .frame(width: FeatureTableColumn.level, alignment: .center)
   }
 }
 
