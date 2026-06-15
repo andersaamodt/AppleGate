@@ -468,7 +468,7 @@ private struct RootView: View {
         control: .toggle(
           liveEnabled: model.liveEnabled(.gatekeeperAssessments),
           desiredEnabled: model.displayedDesired(.gatekeeperAssessments),
-          recommended: model.recommendedOn(.gatekeeperAssessments),
+          recommendationTone: .cautionaryOff,
           busy: model.isBusy,
           modeTitle: "Install apps from:",
           modeLabel: status.gatekeeperAssessments.modeLabel,
@@ -524,7 +524,7 @@ private struct RootView: View {
         control: .toggle(
           liveEnabled: model.liveEnabled(.downloadQuarantine),
           desiredEnabled: model.displayedDesired(.downloadQuarantine),
-          recommended: model.recommendedOn(.downloadQuarantine),
+          recommendationTone: .cautionaryOff,
           busy: model.isBusy,
           modeTitle: nil,
           modeLabel: nil,
@@ -544,7 +544,7 @@ private struct RootView: View {
         control: .toggle(
           liveEnabled: model.liveEnabled(.backgroundSecurityUpdates),
           desiredEnabled: model.displayedDesired(.backgroundSecurityUpdates),
-          recommended: model.recommendedOn(.backgroundSecurityUpdates),
+          recommendationTone: .cautionaryOff,
           busy: model.isBusy,
           modeTitle: nil,
           modeLabel: nil,
@@ -784,11 +784,18 @@ private enum FeatureTableColumn {
 }
 
 private struct FeatureTableRowData: Identifiable {
+  enum RecommendationTone {
+    case keep
+    case keepOff
+    case cautionaryOff
+    case neutral
+  }
+
   enum Control {
     case toggle(
       liveEnabled: Bool,
       desiredEnabled: Bool,
-      recommended: Bool,
+      recommendationTone: RecommendationTone,
       busy: Bool,
       modeTitle: String?,
       modeLabel: String?,
@@ -920,10 +927,17 @@ private struct BinaryCell: View {
   }
 
   var body: some View {
-    Image(systemName: favorable ? "checkmark.circle.fill" : "xmark.circle.fill")
-      .font(.system(size: 16, weight: .semibold))
-      .foregroundStyle(favorable ? Color.green : Color.red)
-      .frame(width: FeatureTableColumn.binary, alignment: .center)
+    Group {
+      if favorable {
+        Image(systemName: "checkmark.circle.fill")
+          .font(.system(size: 16, weight: .semibold))
+          .foregroundStyle(Color.green)
+      } else {
+        Text("😡")
+          .font(.system(size: 16))
+      }
+    }
+    .frame(width: FeatureTableColumn.binary, alignment: .center)
   }
 }
 
@@ -934,7 +948,7 @@ private struct FeatureControlCell: View {
     switch control {
     case let .state(label):
       StatusPill(text: label)
-    case let .toggle(liveEnabled, desiredEnabled, recommended, busy, modeTitle, modeLabel, onToggle):
+    case let .toggle(liveEnabled, desiredEnabled, recommendationTone, busy, modeTitle, modeLabel, onToggle):
       VStack(alignment: .trailing, spacing: 6) {
         if let modeTitle, let modeLabel, !modeLabel.isEmpty {
           VStack(alignment: .trailing, spacing: 4) {
@@ -947,7 +961,7 @@ private struct FeatureControlCell: View {
         HStack(spacing: 8) {
           StatusPill(
             text: desiredEnabled ? "On" : "Off",
-            style: desiredEnabled ? .neutral : (recommended ? .caution : .positive)
+            style: styleForDesiredState(enabled: desiredEnabled, tone: recommendationTone)
           )
           if liveEnabled != desiredEnabled {
             StatusPill(text: "Live \(liveEnabled ? "On" : "Off")")
@@ -960,6 +974,19 @@ private struct FeatureControlCell: View {
       }
     }
   }
+
+  private func styleForDesiredState(enabled: Bool, tone: FeatureTableRowData.RecommendationTone) -> StatusPill.Style {
+    switch tone {
+    case .keep:
+      return enabled ? .positive : .negative
+    case .keepOff:
+      return enabled ? .negative : .positive
+    case .cautionaryOff:
+      return enabled ? .neutral : .caution
+    case .neutral:
+      return .neutral
+    }
+  }
 }
 
 private struct StatusPill: View {
@@ -967,6 +994,7 @@ private struct StatusPill: View {
     case neutral
     case positive
     case caution
+    case negative
   }
 
   var text: String
@@ -989,6 +1017,8 @@ private struct StatusPill: View {
       return Color.green.opacity(0.18)
     case .caution:
       return Color.yellow.opacity(0.22)
+    case .negative:
+      return Color.red.opacity(0.18)
     }
   }
 }
