@@ -11,8 +11,8 @@
       "name": "mainWindow",
       "type": "Window",
       "title": "AppleGate",
-      "width": 860,
-      "minWidth": 860,
+      "width": 1460,
+      "minWidth": 1320,
       "height": 980,
       "minHeight": 520
     }

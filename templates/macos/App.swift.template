@@ -387,10 +387,9 @@ private struct RootView: View {
   @State private var didApplyInitialWindowFit = false
 
   var body: some View {
-    ScrollView(.vertical) {
+    ScrollView([.vertical, .horizontal]) {
       VStack(alignment: .leading, spacing: 18) {
-        gatekeeperSection
-        macOSControls
+        featureTableSection
         guardianSection
       }
       .padding(20)
@@ -403,7 +402,7 @@ private struct RootView: View {
       )
     }
     .scrollIndicators(.visible)
-    .frame(minWidth: 860, alignment: .topLeading)
+    .frame(minWidth: FeatureTableColumn.totalWidth, alignment: .topLeading)
     .background(
       WindowAccessor { window in
         resolvedWindow = window
@@ -439,121 +438,13 @@ private struct RootView: View {
     )
   }
 
-  private var macOSControls: some View {
+  private var featureTableSection: some View {
     GroupBox {
       VStack(alignment: .leading, spacing: 16) {
-        Text("Other")
+        Text("Features")
           .font(.headline)
-        ProtectionToggleRow(
-          statement: "**Download Quarantine** tags downloaded files so macOS can warn before opening them.",
-          badges: [],
-          liveEnabled: model.liveEnabled(.downloadQuarantine),
-          desiredEnabled: model.displayedDesired(.downloadQuarantine),
-          detail: "User setting. AppleGate can change and guard this here.",
-          mutable: true,
-          busy: model.isBusy,
-          onToggle: { model.handleToggle(.downloadQuarantine, enabled: $0) }
-        )
-        Divider()
-        ProtectionToggleRow(
-          statement: "**Background Security Configuration Updates** push Gatekeeper, XProtect, and TCC security data in the background.",
-          badges: ["Admin"],
-          liveEnabled: model.liveEnabled(.backgroundSecurityUpdates),
-          desiredEnabled: model.displayedDesired(.backgroundSecurityUpdates),
-          detail: model.status?.backgroundSecurityUpdates.restriction ?? "Admin setting.",
-          mutable: true,
-          busy: model.isBusy,
-          onToggle: { model.handleToggle(.backgroundSecurityUpdates, enabled: $0) }
-        )
-        Divider()
         if let status = model.status {
-          ReadOnlyProtectionRow(
-            statement: "**Background Task Management** asks before apps add login or background items.",
-            badges: ["Recommended", "Built In"],
-            detail: status.backgroundTaskManagement.restriction,
-            statusLabel: status.backgroundTaskManagement.statusLabel,
-            enabled: status.backgroundTaskManagement.enabled
-          )
-          Divider()
-          ReadOnlyProtectionRow(
-            statement: "**Transparency, Consent, and Control (TCC)** asks before apps get access to files, camera, microphone, Accessibility, Automation, and similar powers.",
-            badges: ["Recommended"],
-            detail: status.tcc.restriction,
-            statusLabel: status.tcc.statusLabel,
-            enabled: status.tcc.enabled
-          )
-          Divider()
-          ReadOnlyProtectionRow(
-            statement: "**App Sandbox** limits what sandboxed apps can access.",
-            badges: ["Recommended"],
-            detail: status.appSandbox.restriction,
-            statusLabel: status.appSandbox.statusLabel,
-            enabled: status.appSandbox.enabled
-          )
-          Divider()
-          ReadOnlyProtectionRow(
-            statement: "**Library Validation** blocks hardened apps from loading unsigned libraries.",
-            badges: ["Recommended"],
-            detail: status.libraryValidation.restriction,
-            statusLabel: status.libraryValidation.statusLabel,
-            enabled: status.libraryValidation.enabled
-          )
-          Divider()
-          ReadOnlyProtectionRow(
-            statement: "**Mandatory App Code Signing** requires signed code for many protected app capabilities.",
-            badges: ["Recommended", "Built In"],
-            detail: status.mandatoryCodeSigning.restriction,
-            statusLabel: status.mandatoryCodeSigning.statusLabel,
-            enabled: status.mandatoryCodeSigning.enabled
-          )
-          Divider()
-          ReadOnlyProtectionRow(
-            statement: "**AMFI** enforces code-signing rules in the kernel.",
-            badges: ["Recommended", "Built In"],
-            detail: status.amfi.restriction,
-            statusLabel: status.amfi.statusLabel,
-            enabled: status.amfi.enabled
-          )
-          Divider()
-          ReadOnlyProtectionRow(
-            statement: "**XProtect** blocks known malware.",
-            badges: ["Recommended", "Built In"],
-            detail: status.xprotect.restriction,
-            statusLabel: status.xprotect.statusLabel,
-            enabled: status.xprotect.enabled
-          )
-          Divider()
-          ReadOnlyProtectionRow(
-            statement: "**XProtect Remediator** removes known malware in the background.",
-            badges: ["Recommended", "Built In"],
-            detail: status.xprotectRemediator.restriction,
-            statusLabel: status.xprotectRemediator.statusLabel,
-            enabled: status.xprotectRemediator.enabled
-          )
-          Divider()
-          ReadOnlyProtectionRow(
-            statement: "**System Integrity Protection** prevents even root from changing protected system areas.",
-            badges: ["Recommended", "Recovery OS"],
-            detail: status.systemIntegrityProtection.restriction,
-            statusLabel: status.systemIntegrityProtection.statusLabel,
-            enabled: status.systemIntegrityProtection.enabled
-          )
-          Divider()
-          ReadOnlyProtectionRow(
-            statement: "**Sealed System Volume** cryptographically seals the system partition.",
-            badges: ["Recommended", "Recovery OS"],
-            detail: status.sealedSystemVolume.restriction,
-            statusLabel: status.sealedSystemVolume.statusLabel,
-            enabled: status.sealedSystemVolume.enabled
-          )
-          Divider()
-          ReadOnlyProtectionRow(
-            statement: "**Lockdown Mode** imposes extreme restrictions for people at high risk of targeted attack.",
-            badges: ["Recommended", "Unknown"],
-            detail: status.lockdownMode.restriction,
-            statusLabel: status.lockdownMode.statusLabel,
-            enabled: status.lockdownMode.enabled
-          )
+          FeatureTable(rows: featureRows(status: status))
         } else {
           ProgressView()
         }
@@ -562,51 +453,237 @@ private struct RootView: View {
     }
   }
 
-  private var gatekeeperSection: some View {
-    GroupBox {
-      VStack(alignment: .leading, spacing: 16) {
-        Text("Gatekeeper")
-          .font(.headline)
-        ProtectionToggleRow(
-          statement: "**Gatekeeper** prevents running unauthorized apps, and sometimes lies that an app is corrupt when it is merely not authorized by Apple.",
-          badges: ["Admin"],
+  private func featureRows(status: BackendStatus) -> [FeatureTableRowData] {
+    [
+      FeatureTableRowData(
+        feature: "Gatekeeper",
+        accessBadge: "Admin",
+        description: "Blocks running unauthorized apps and can falsely claim an app is corrupt when it is merely not authorized by Apple.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: true,
+        builtInDisable: true,
+        forceDisable: true,
+        recommendation: "Disable if annoying",
+        control: .toggle(
           liveEnabled: model.liveEnabled(.gatekeeperAssessments),
           desiredEnabled: model.displayedDesired(.gatekeeperAssessments),
-          detail: "Admin setting. AppleGate can change and guard this here.",
-          modeLabel: model.status?.gatekeeperAssessments.modeLabel,
-          mutable: true,
+          recommended: model.recommendedOn(.gatekeeperAssessments),
           busy: model.isBusy,
+          modeTitle: "Install apps from:",
+          modeLabel: status.gatekeeperAssessments.modeLabel,
           onToggle: { model.handleToggle(.gatekeeperAssessments, enabled: $0) }
         )
-        Divider()
-        if let status = model.status {
-          ReadOnlyProtectionRow(
-            statement: "**App Notarization** requires Apple-scanned approval for normal launch without extra friction.",
-            badges: ["Follows Gatekeeper"],
-            detail: status.notarization.restriction,
-            statusLabel: status.notarization.statusLabel,
-            enabled: status.notarization.enabled
-          )
-          Divider()
-          ReadOnlyProtectionRow(
-            statement: "**Kernel Extension User Consent** blocks older kernel extensions until you approve them.",
-            badges: ["Recommended", "System Flow"],
-            detail: status.kernelExtensionUserConsent.restriction,
-            statusLabel: status.kernelExtensionUserConsent.statusLabel,
-            enabled: status.kernelExtensionUserConsent.enabled
-          )
-          Divider()
-          ReadOnlyProtectionRow(
-            statement: "**Gatekeeper Revocation Checks** can block apps whose signing or notarization has later been revoked.",
-            badges: ["Recommended", "Built In"],
-            detail: status.xprotectAndRevocation.restriction,
-            statusLabel: status.xprotectAndRevocation.statusLabel,
-            enabled: status.xprotectAndRevocation.enabled
-          )
-        }
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-    }
+      ),
+      FeatureTableRowData(
+        feature: "App Notarization",
+        accessBadge: nil,
+        description: "Requires Apple-scanned approval for smooth app launches, but mostly tracks Gatekeeper behavior.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: true,
+        builtInDisable: true,
+        forceDisable: true,
+        recommendation: "Follows Gatekeeper",
+        control: .state(label: status.notarization.statusLabel ?? (status.notarization.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "Kernel Extension User Consent",
+        accessBadge: nil,
+        description: "Blocks older kernel extensions until the user explicitly approves them.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.kernelExtensionUserConsent.statusLabel ?? (status.kernelExtensionUserConsent.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "Gatekeeper Revocation Checks",
+        accessBadge: nil,
+        description: "Can later block apps whose signing or notarization has been revoked by Apple.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.xprotectAndRevocation.statusLabel ?? (status.xprotectAndRevocation.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "Download Quarantine",
+        accessBadge: nil,
+        description: "Tags downloaded files so macOS can show warnings and extra scrutiny before launch.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: true,
+        builtInDisable: true,
+        forceDisable: true,
+        recommendation: "Power-users may disable",
+        control: .toggle(
+          liveEnabled: model.liveEnabled(.downloadQuarantine),
+          desiredEnabled: model.displayedDesired(.downloadQuarantine),
+          recommended: model.recommendedOn(.downloadQuarantine),
+          busy: model.isBusy,
+          modeTitle: nil,
+          modeLabel: nil,
+          onToggle: { model.handleToggle(.downloadQuarantine, enabled: $0) }
+        )
+      ),
+      FeatureTableRowData(
+        feature: "Background Security Updates",
+        accessBadge: "Admin",
+        description: "Pushes Gatekeeper, XProtect, and related security data in the background, including settings Apple may later tighten again.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: true,
+        builtInDisable: true,
+        forceDisable: true,
+        recommendation: "Power-users may disable",
+        control: .toggle(
+          liveEnabled: model.liveEnabled(.backgroundSecurityUpdates),
+          desiredEnabled: model.displayedDesired(.backgroundSecurityUpdates),
+          recommended: model.recommendedOn(.backgroundSecurityUpdates),
+          busy: model.isBusy,
+          modeTitle: nil,
+          modeLabel: nil,
+          onToggle: { model.handleToggle(.backgroundSecurityUpdates, enabled: $0) }
+        )
+      ),
+      FeatureTableRowData(
+        feature: "Background Task Management",
+        accessBadge: nil,
+        description: "Asks before apps add login items or background tasks.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Disable if annoying",
+        control: .state(label: status.backgroundTaskManagement.statusLabel ?? (status.backgroundTaskManagement.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "TCC",
+        accessBadge: nil,
+        description: "Prompts before apps can access files, camera, microphone, Accessibility, Automation, and similar powers.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.tcc.statusLabel ?? (status.tcc.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "App Sandbox",
+        accessBadge: nil,
+        description: "Limits what sandboxed apps can access once they are running.",
+        annoying: false,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: false,
+        recommendation: "Keep",
+        control: .state(label: status.appSandbox.statusLabel ?? (status.appSandbox.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "Library Validation",
+        accessBadge: nil,
+        description: "Prevents hardened apps from loading unsigned or unexpected libraries.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Power-users disable",
+        control: .state(label: status.libraryValidation.statusLabel ?? (status.libraryValidation.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "Mandatory App Code Signing",
+        accessBadge: nil,
+        description: "Requires signed code for many protected app capabilities and trust chains.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.mandatoryCodeSigning.statusLabel ?? (status.mandatoryCodeSigning.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "AMFI",
+        accessBadge: nil,
+        description: "Enforces kernel-level code-signing rules and related execution restrictions.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.amfi.statusLabel ?? (status.amfi.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "XProtect",
+        accessBadge: nil,
+        description: "Blocks known malware with Apple-managed signatures and checks.",
+        annoying: false,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.xprotect.statusLabel ?? (status.xprotect.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "XProtect Remediator",
+        accessBadge: nil,
+        description: "Removes known malware in the background using Apple-managed remediation jobs.",
+        annoying: false,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: false,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.xprotectRemediator.statusLabel ?? (status.xprotectRemediator.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "System Integrity Protection",
+        accessBadge: nil,
+        description: "Prevents even root from changing protected system areas and core OS behavior.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: true,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.systemIntegrityProtection.statusLabel ?? (status.systemIntegrityProtection.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "Sealed System Volume",
+        accessBadge: nil,
+        description: "Cryptographically seals the system partition so it cannot be silently modified.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: false,
+        builtInDisable: true,
+        forceDisable: true,
+        recommendation: "Keep",
+        control: .state(label: status.sealedSystemVolume.statusLabel ?? (status.sealedSystemVolume.enabled ? "On" : "Off"))
+      ),
+      FeatureTableRowData(
+        feature: "Lockdown Mode",
+        accessBadge: nil,
+        description: "Applies extreme restrictions intended for users at high risk of targeted attack.",
+        annoying: true,
+        closedSource: true,
+        easilyDisabled: true,
+        builtInDisable: true,
+        forceDisable: true,
+        recommendation: "Keep off",
+        control: .state(label: status.lockdownMode.statusLabel ?? (status.lockdownMode.enabled ? "On" : "Off"))
+      )
+    ]
   }
 
   private var guardianSection: some View {
@@ -665,10 +742,10 @@ private struct RootView: View {
     let chromeHeight = window.frame.height - contentFrame.height
     let contentSize = preferredContentSize == .zero ? (window.contentView?.fittingSize ?? .zero) : preferredContentSize
 
-    let maxContentWidth = max(860, visibleFrame.width - chromeWidth - 24)
+    let maxContentWidth = max(FeatureTableColumn.totalWidth, visibleFrame.width - chromeWidth - 24)
     let maxContentHeight = max(520, visibleFrame.height - chromeHeight - 24)
     let estimatedInitialHeight: CGFloat = 1600
-    let targetContentWidth = min(max(860, contentSize.width), maxContentWidth)
+    let targetContentWidth = min(max(FeatureTableColumn.totalWidth, contentSize.width), maxContentWidth)
     let targetContentHeight = min(max(520, max(contentSize.height, estimatedInitialHeight)), maxContentHeight)
     let targetFrameWidth = targetContentWidth + chromeWidth
     let targetFrameHeight = targetContentHeight + chromeHeight
@@ -679,7 +756,7 @@ private struct RootView: View {
       NSRect(x: targetFrameX, y: targetFrameY, width: targetFrameWidth, height: targetFrameHeight),
       display: true
     )
-    window.minSize = NSSize(width: 860 + chromeWidth, height: min(520 + chromeHeight, visibleFrame.height))
+    window.minSize = NSSize(width: FeatureTableColumn.totalWidth + chromeWidth, height: min(520 + chromeHeight, visibleFrame.height))
   }
 }
 
@@ -697,108 +774,189 @@ private struct GuardianBadge: View {
   }
 }
 
-private struct ProtectionToggleRow: View {
-  var statement: String
-  var badges: [String]
-  var liveEnabled: Bool
-  var desiredEnabled: Bool
-  var detail: String
-  var modeLabel: String?
-  var mutable: Bool
-  var busy: Bool
-  var onToggle: (Bool) -> Void
+private enum FeatureTableColumn {
+  static let feature: CGFloat = 170
+  static let description: CGFloat = 330
+  static let binary: CGFloat = 70
+  static let recommendation: CGFloat = 160
+  static let control: CGFloat = 230
+  static let totalWidth: CGFloat = feature + description + binary * 5 + recommendation + control + 140
+}
 
-  private var recommended: Bool {
-    badges.contains("Recommended")
+private struct FeatureTableRowData: Identifiable {
+  enum Control {
+    case toggle(
+      liveEnabled: Bool,
+      desiredEnabled: Bool,
+      recommended: Bool,
+      busy: Bool,
+      modeTitle: String?,
+      modeLabel: String?,
+      onToggle: (Bool) -> Void
+    )
+    case state(label: String)
   }
 
-  private var leadingBadges: [String] {
-    badges.filter { $0 != "Recommended" }
-  }
+  var id: String { feature }
+  var feature: String
+  var accessBadge: String?
+  var description: String
+  var annoying: Bool
+  var closedSource: Bool
+  var easilyDisabled: Bool
+  var builtInDisable: Bool
+  var forceDisable: Bool
+  var recommendation: String
+  var control: Control
+}
+
+private struct FeatureTable: View {
+  var rows: [FeatureTableRowData]
 
   var body: some View {
-    HStack(alignment: .top, spacing: 18) {
-      VStack(alignment: .leading, spacing: 8) {
-        HStack(spacing: 8) {
-          Text(.init(statement))
-            .fixedSize(horizontal: false, vertical: true)
-          ForEach(leadingBadges, id: \.self) { badge in
-            Text(badge)
-              .font(.system(size: 11, weight: .medium))
-              .padding(.horizontal, 8)
-              .padding(.vertical, 3)
-              .background(Color.secondary.opacity(0.12))
-              .clipShape(Capsule())
-          }
-        }
-        Text(detail)
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
+    VStack(alignment: .leading, spacing: 0) {
+      header
+      Divider()
+      ForEach(rows) { row in
+        FeatureTableRow(row: row)
+        Divider()
       }
-      Spacer(minLength: 16)
-      HStack(spacing: 8) {
-        if recommended {
-          StatusPill(text: "Recommended")
-        }
-        StatusPill(
-          text: desiredEnabled ? "On" : "Off",
-          style: desiredEnabled ? .neutral : (recommended ? .caution : .positive)
-        )
-        if liveEnabled != desiredEnabled {
-          StatusPill(text: "Live \(liveEnabled ? "On" : "Off")")
-        }
-        if let modeLabel, !modeLabel.isEmpty {
-          StatusPill(text: modeLabel)
-        }
-        Toggle("", isOn: Binding(get: { desiredEnabled }, set: onToggle))
-          .labelsHidden()
-          .disabled(!mutable || busy)
-          .toggleStyle(.switch)
+    }
+    .frame(minWidth: FeatureTableColumn.totalWidth, alignment: .topLeading)
+  }
+
+  private var header: some View {
+    HStack(alignment: .bottom, spacing: 12) {
+      TableHeaderCell(text: "Feature", width: FeatureTableColumn.feature, alignment: .leading)
+      TableHeaderCell(text: "Description", width: FeatureTableColumn.description, alignment: .leading)
+      TableHeaderCell(text: "Annoying", width: FeatureTableColumn.binary, alignment: .center)
+      TableHeaderCell(text: "Closed", width: FeatureTableColumn.binary, alignment: .center)
+      TableHeaderCell(text: "Easy", width: FeatureTableColumn.binary, alignment: .center)
+      TableHeaderCell(text: "Built In", width: FeatureTableColumn.binary, alignment: .center)
+      TableHeaderCell(text: "Force", width: FeatureTableColumn.binary, alignment: .center)
+      TableHeaderCell(text: "Recommendation", width: FeatureTableColumn.recommendation, alignment: .leading)
+      TableHeaderCell(text: "State", width: FeatureTableColumn.control, alignment: .trailing)
+    }
+    .padding(.bottom, 10)
+  }
+}
+
+private struct FeatureTableRow: View {
+  var row: FeatureTableRowData
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 12) {
+      FeatureNameCell(name: row.feature, badge: row.accessBadge)
+        .frame(width: FeatureTableColumn.feature, alignment: .leading)
+      Text(row.description)
+        .font(.system(size: 13))
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: FeatureTableColumn.description, alignment: .leading)
+      BinaryCell(value: row.annoying, favorableWhenTrue: false)
+      BinaryCell(value: row.closedSource, favorableWhenTrue: false)
+      BinaryCell(value: row.easilyDisabled, favorableWhenTrue: true)
+      BinaryCell(value: row.builtInDisable, favorableWhenTrue: true)
+      BinaryCell(value: row.forceDisable, favorableWhenTrue: true)
+      Text(row.recommendation)
+        .font(.system(size: 13, weight: .semibold))
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: FeatureTableColumn.recommendation, alignment: .leading)
+      FeatureControlCell(control: row.control)
+        .frame(width: FeatureTableColumn.control, alignment: .trailing)
+    }
+    .padding(.vertical, 10)
+  }
+}
+
+private struct TableHeaderCell: View {
+  var text: String
+  var width: CGFloat
+  var alignment: Alignment
+
+  var body: some View {
+    Text(text)
+      .font(.system(size: 11, weight: .semibold))
+      .foregroundStyle(.secondary)
+      .textCase(.uppercase)
+      .frame(width: width, alignment: alignment)
+  }
+}
+
+private struct FeatureNameCell: View {
+  var name: String
+  var badge: String?
+
+  var body: some View {
+    HStack(spacing: 6) {
+      Text(name)
+        .font(.system(size: 13, weight: .semibold))
+        .fixedSize(horizontal: false, vertical: true)
+      if let badge {
+        MiniBadge(text: badge)
       }
     }
   }
 }
 
-private struct ReadOnlyProtectionRow: View {
-  var statement: String
-  var badges: [String]
-  var detail: String
-  var statusLabel: String?
-  var enabled: Bool
+private struct MiniBadge: View {
+  var text: String
 
-  private var recommended: Bool {
-    badges.contains("Recommended")
+  var body: some View {
+    Text(text)
+      .font(.system(size: 10, weight: .medium))
+      .padding(.horizontal, 7)
+      .padding(.vertical, 3)
+      .background(Color.secondary.opacity(0.12))
+      .clipShape(Capsule())
   }
+}
 
-  private var leadingBadges: [String] {
-    badges.filter { $0 != "Recommended" }
+private struct BinaryCell: View {
+  var value: Bool
+  var favorableWhenTrue: Bool
+
+  private var favorable: Bool {
+    favorableWhenTrue ? value : !value
   }
 
   var body: some View {
-    HStack(alignment: .top, spacing: 18) {
-      VStack(alignment: .leading, spacing: 8) {
-        HStack(spacing: 8) {
-          Text(.init(statement))
-            .fixedSize(horizontal: false, vertical: true)
-          ForEach(leadingBadges, id: \.self) { badge in
-            Text(badge)
-              .font(.system(size: 11, weight: .medium))
-              .padding(.horizontal, 8)
-              .padding(.vertical, 3)
-              .background(Color.secondary.opacity(0.12))
-              .clipShape(Capsule())
+    Image(systemName: favorable ? "checkmark.circle.fill" : "xmark.circle.fill")
+      .font(.system(size: 16, weight: .semibold))
+      .foregroundStyle(favorable ? Color.green : Color.red)
+      .frame(width: FeatureTableColumn.binary, alignment: .center)
+  }
+}
+
+private struct FeatureControlCell: View {
+  var control: FeatureTableRowData.Control
+
+  var body: some View {
+    switch control {
+    case let .state(label):
+      StatusPill(text: label)
+    case let .toggle(liveEnabled, desiredEnabled, recommended, busy, modeTitle, modeLabel, onToggle):
+      VStack(alignment: .trailing, spacing: 6) {
+        if let modeTitle, let modeLabel, !modeLabel.isEmpty {
+          VStack(alignment: .trailing, spacing: 4) {
+            Text(modeTitle)
+              .font(.system(size: 10, weight: .medium))
+              .foregroundStyle(.secondary)
+            StatusPill(text: modeLabel)
           }
         }
-        Text(detail)
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      Spacer(minLength: 16)
-      HStack(spacing: 8) {
-        if recommended {
-          StatusPill(text: "Recommended")
+        HStack(spacing: 8) {
+          StatusPill(
+            text: desiredEnabled ? "On" : "Off",
+            style: desiredEnabled ? .neutral : (recommended ? .caution : .positive)
+          )
+          if liveEnabled != desiredEnabled {
+            StatusPill(text: "Live \(liveEnabled ? "On" : "Off")")
+          }
+          Toggle("", isOn: Binding(get: { desiredEnabled }, set: onToggle))
+            .labelsHidden()
+            .disabled(busy)
+            .toggleStyle(.switch)
         }
-        StatusPill(text: statusLabel ?? (enabled ? "On" : "Off"))
       }
     }
   }
