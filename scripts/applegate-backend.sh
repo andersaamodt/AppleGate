@@ -114,16 +114,16 @@ gatekeeper_assessment_current() {
   if [ -n "${APPLEGATE_TEST_SPCTL_STATUS:-}" ]; then
     output=$APPLEGATE_TEST_SPCTL_STATUS
     case $output in
-      *enabled*) printf '1\n' ;;
       *disabled*) printf '0\n' ;;
+      *enabled*) printf '1\n' ;;
       *) printf '1\n' ;;
     esac
     return 0
   fi
   output=$("$spctl_cmd" --status 2>/dev/null || true)
   case $output in
-    *enabled*) printf '1\n' ;;
     *disabled*) printf '0\n' ;;
+    *enabled*) printf '1\n' ;;
     *) printf '1\n' ;;
   esac
 }

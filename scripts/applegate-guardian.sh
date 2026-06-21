@@ -29,6 +29,7 @@ spctl_cmd=${APPLEGATE_SPCTL:-/usr/sbin/spctl}
 defaults_cmd=${APPLEGATE_DEFAULTS:-/usr/bin/defaults}
 launchctl_cmd=${APPLEGATE_LAUNCHCTL:-/bin/launchctl}
 sudo_cmd=${APPLEGATE_SUDO:-/usr/bin/sudo}
+open_cmd=${APPLEGATE_OPEN:-/usr/bin/open}
 plutil_cmd=${APPLEGATE_PLUTIL:-/usr/bin/plutil}
 plistbuddy_cmd=${APPLEGATE_PLISTBUDDY:-/usr/libexec/PlistBuddy}
 guardian_label=com.applegate.guardian
@@ -39,6 +40,8 @@ backoff_dir="$system_root/backoff"
 systempolicy_prefs=${APPLEGATE_SYSTEMPOLICY_PREFS:-/var/db/SystemPolicyConfiguration/SystemPolicy-prefs.plist}
 softwareupdate_domain=${APPLEGATE_SOFTWAREUPDATE_DOMAIN:-/Library/Preferences/com.apple.SoftwareUpdate}
 gatekeeper_backoff_seconds=${APPLEGATE_GATEKEEPER_BACKOFF_SECONDS:-600}
+gatekeeper_profile_identifier=com.applegate.gatekeeper
+gatekeeper_payload_identifier=com.applegate.gatekeeper.systempolicy
 
 timestamp() {
   date '+%Y-%m-%d %H:%M:%S'
@@ -116,12 +119,37 @@ plist_bool() {
 }
 
 spctl_status_bool() {
-  output=$("$spctl_cmd" --status 2>/dev/null || true)
-  case $output in
-    *enabled*) printf '1\n' ;;
+  if [ -n "${APPLEGATE_TEST_SPCTL_STATUS:-}" ]; then
+    spctl_status_output=$APPLEGATE_TEST_SPCTL_STATUS
+  else
+    spctl_status_output=$("$spctl_cmd" --status 2>/dev/null || true)
+  fi
+  case $spctl_status_output in
     *disabled*) printf '0\n' ;;
+    *enabled*) printf '1\n' ;;
     *) return 1 ;;
   esac
+}
+
+gatekeeper_effective_current() {
+  gatekeeper_effective_policy=$(plist_bool "$systempolicy_prefs" enabled 2>/dev/null || printf '1\n')
+  gatekeeper_effective_assessment=$(spctl_status_bool 2>/dev/null || printf '1\n')
+  if [ "$gatekeeper_effective_policy" = 0 ] && [ "$gatekeeper_effective_assessment" = 0 ]; then
+    printf '0\n'
+  else
+    printf '1\n'
+  fi
+}
+
+verify_gatekeeper_desired() {
+  verify_gatekeeper_desired_value=$1
+  verify_gatekeeper_policy=$(plist_bool "$systempolicy_prefs" enabled 2>/dev/null || printf '1\n')
+  verify_gatekeeper_assessment=$(spctl_status_bool 2>/dev/null || printf '1\n')
+  if [ "$verify_gatekeeper_desired_value" = 1 ]; then
+    [ "$verify_gatekeeper_policy" = 1 ] && [ "$verify_gatekeeper_assessment" = 1 ]
+  else
+    [ "$verify_gatekeeper_policy" = 0 ] && [ "$verify_gatekeeper_assessment" = 0 ]
+  fi
 }
 
 defaults_bool_for_user() {
@@ -288,8 +316,85 @@ verify_systempolicy_enabled() {
   [ "$actual" = "$desired" ]
 }
 
+write_gatekeeper_profile() {
+  target_home=$1
+  enabled=$2
+  profile_dir="$target_home/applegate/profiles"
+  profile_path="$profile_dir/AppleGate-Gatekeeper.mobileconfig"
+  mkdir -p "$profile_dir"
+  if [ "$enabled" = 1 ]; then
+    assessment_xml='<true/>'
+    identified_xml='<true/>'
+    display_name='AppleGate Gatekeeper On'
+  else
+    assessment_xml='<false/>'
+    identified_xml='<true/>'
+    display_name='AppleGate Gatekeeper Off'
+  fi
+
+  cat > "$profile_path" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>AllowIdentifiedDevelopers</key>
+      $identified_xml
+      <key>EnableAssessment</key>
+      $assessment_xml
+      <key>PayloadDisplayName</key>
+      <string>AppleGate System Policy Control</string>
+      <key>PayloadIdentifier</key>
+      <string>$gatekeeper_payload_identifier</string>
+      <key>PayloadType</key>
+      <string>com.apple.systempolicy.control</string>
+      <key>PayloadUUID</key>
+      <string>6A0B72B1-2C8A-4D0B-9D2E-7257A32B70AB</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+    </dict>
+  </array>
+  <key>PayloadDisplayName</key>
+  <string>$display_name</string>
+  <key>PayloadIdentifier</key>
+  <string>$gatekeeper_profile_identifier</string>
+  <key>PayloadOrganization</key>
+  <string>AppleGate</string>
+  <key>PayloadScope</key>
+  <string>System</string>
+  <key>PayloadType</key>
+  <string>Configuration</string>
+  <key>PayloadUUID</key>
+  <string>03E42F7A-E10A-454E-A569-032442384836</string>
+  <key>PayloadVersion</key>
+  <integer>1</integer>
+</dict>
+</plist>
+EOF
+  chmod 644 "$profile_path"
+  printf '%s\n' "$profile_path"
+}
+
+open_gatekeeper_profile() {
+  target_user=$1
+  target_home=$2
+  enabled=$3
+  profile_path=$(write_gatekeeper_profile "$target_home" "$enabled")
+  record_test_command "open $profile_path"
+  if [ -n "${APPLEGATE_TEST_OPEN_LOG:-}" ]; then
+    printf '%s\n' "$profile_path" >> "$APPLEGATE_TEST_OPEN_LOG"
+    return 0
+  fi
+  "$sudo_cmd" -u "$target_user" env HOME="$target_home" "$open_cmd" "$profile_path" >/dev/null 2>&1 || true
+  log_line "opened gatekeeper profile for approval path=$profile_path enabled=$enabled"
+}
+
 apply_gatekeeper_pref() {
   desired=$1
+  target_user=$2
+  target_home=$3
 
   if [ "$desired" = 1 ]; then
     record_test_command "spctl --global-enable"
@@ -306,9 +411,10 @@ apply_gatekeeper_pref() {
       return 1
     }
     refresh_systempolicy_daemon
-    verify_systempolicy_enabled 1 || {
-      log_line "system policy prefs did not stay enabled"
-      return 1
+    verify_gatekeeper_desired 1 || {
+      log_line "gatekeeper did not stay enabled through direct controls"
+      open_gatekeeper_profile "$target_user" "$target_home" 1
+      return 0
     }
   else
     record_test_command "spctl --global-disable"
@@ -325,9 +431,10 @@ apply_gatekeeper_pref() {
       return 1
     }
     refresh_systempolicy_daemon
-    verify_systempolicy_enabled 0 || {
-      log_line "system policy prefs did not stay disabled"
-      return 1
+    verify_gatekeeper_desired 0 || {
+      log_line "gatekeeper did not stay disabled through direct controls"
+      open_gatekeeper_profile "$target_user" "$target_home" 0
+      return 0
     }
   fi
 }
@@ -343,12 +450,12 @@ apply_desired_state() {
   quarantine_desired=$(resolved_desired_bool "$desired_file" download_quarantine "$override_key" "$override_enabled" 1)
   config_data_desired=$(resolved_desired_bool "$desired_file" background_security_updates "$override_key" "$override_enabled" 1)
 
-  gatekeeper_current=$(plist_bool "$systempolicy_prefs" enabled 2>/dev/null || spctl_status_bool 2>/dev/null || printf 'unknown\n')
-  if [ "$gatekeeper_current" != "$gatekeeper_desired" ]; then
+  gatekeeper_current=$(gatekeeper_effective_current 2>/dev/null || printf 'unknown\n')
+  if ! verify_gatekeeper_desired "$gatekeeper_desired"; then
     if [ "$action" = "--tick" ]; then
       log_line "skipped gatekeeper apply during periodic tick user=$target_user uid=$target_uid desired=$gatekeeper_desired current=$gatekeeper_current"
     else
-      apply_gatekeeper_pref "$gatekeeper_desired" || {
+      apply_gatekeeper_pref "$gatekeeper_desired" "$target_user" "$target_home" || {
         log_line "failed gatekeeper apply for user=$target_user uid=$target_uid desired=$gatekeeper_desired"
         return 1
       }

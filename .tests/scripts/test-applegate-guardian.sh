@@ -30,6 +30,7 @@ export APPLEGATE_SYSTEMPOLICY_PREFS="$tmpdir/systempolicy-prefs.plist"
 export APPLEGATE_TEST_SKIP_LAUNCHCTL=1
 export APPLEGATE_TEST_SKIP_SPCTL=1
 export APPLEGATE_TEST_SKIP_DEFAULTS=1
+export APPLEGATE_TEST_SPCTL_STATUS="assessments disabled"
 
 sh "$project_dir/scripts/applegate-guardian.sh" --install anderson 501 "$tmpdir/home" >/dev/null
 
@@ -89,6 +90,25 @@ disable_count=$(grep -c 'spctl --global-disable' "$APPLEGATE_TEST_LOG" || true)
 
 plutil -replace enabled -string no "$APPLEGATE_SYSTEMPOLICY_PREFS"
 : > "$APPLEGATE_TEST_LOG"
+APPLEGATE_TEST_SPCTL_STATUS="assessments enabled" \
+APPLEGATE_TEST_SKIP_SPCTL=1 \
+  sh "$project_dir/scripts/applegate-guardian.sh" --apply-now anderson 501 "$tmpdir/home" >/dev/null
+grep 'spctl --global-disable' "$APPLEGATE_TEST_LOG"
+
+plutil -replace enabled -string yes "$APPLEGATE_SYSTEMPOLICY_PREFS"
+: > "$APPLEGATE_TEST_LOG"
+export APPLEGATE_TEST_OPEN_LOG="$tmpdir/open-profile.log"
+APPLEGATE_TEST_SPCTL_STATUS="assessments enabled" \
+APPLEGATE_TEST_SKIP_SPCTL=1 \
+  sh "$project_dir/scripts/applegate-guardian.sh" --apply-now anderson 501 "$tmpdir/home" >/dev/null
+grep "$tmpdir/home/applegate/profiles/AppleGate-Gatekeeper.mobileconfig" "$tmpdir/open-profile.log"
+plutil -extract PayloadContent.0.EnableAssessment raw -o - "$tmpdir/home/applegate/profiles/AppleGate-Gatekeeper.mobileconfig" | grep '^false$'
+plutil -extract PayloadContent.0.AllowIdentifiedDevelopers raw -o - "$tmpdir/home/applegate/profiles/AppleGate-Gatekeeper.mobileconfig" | grep '^true$'
+unset APPLEGATE_TEST_OPEN_LOG
+
+plutil -replace enabled -string no "$APPLEGATE_SYSTEMPOLICY_PREFS"
+: > "$APPLEGATE_TEST_LOG"
+APPLEGATE_TEST_SPCTL_STATUS="assessments enabled"
 sh "$project_dir/scripts/applegate-guardian.sh" --apply-one gatekeeper_assessments true anderson 501 "$tmpdir/home" >/dev/null
 grep 'spctl --global-enable' "$APPLEGATE_TEST_LOG"
 grep 'systempolicy enabled=yes' "$APPLEGATE_TEST_LOG"
