@@ -37,6 +37,8 @@ struct MutableProtectionStatus: Decodable {
   var restriction: String?
   var modeLabel: String?
   var statusLabel: String?
+  var assessmentEnabled: Bool?
+  var installSourceRestricted: Bool?
 
   enum CodingKeys: String, CodingKey {
     case desired
@@ -46,6 +48,8 @@ struct MutableProtectionStatus: Decodable {
     case restriction
     case modeLabel = "mode_label"
     case statusLabel = "status_label"
+    case assessmentEnabled = "assessment_enabled"
+    case installSourceRestricted = "install_source_restricted"
   }
 }
 
@@ -211,7 +215,7 @@ final class AppModel: ObservableObject {
   }
 
   func handleToggle(_ key: ProtectionKey, enabled: Bool) {
-    if enabled == displayedDesired(key) {
+    if enabled == displayedDesired(key) && liveEnabled(key) == displayedDesired(key) {
       return
     }
     if !enabled && recommendedOn(key) {
@@ -596,6 +600,8 @@ private struct RootView: View {
         control: .toggle(
           liveEnabled: model.liveEnabled(.gatekeeperAssessments),
           desiredEnabled: model.displayedDesired(.gatekeeperAssessments),
+          switchEnabled: model.liveEnabled(.gatekeeperAssessments),
+          liveStatusLabel: status.gatekeeperAssessments.statusLabel,
           recommendationTone: .cautionaryOff,
           busy: model.busyKeys.contains(.gatekeeperAssessments),
           modeTitle: "Install apps from:",
@@ -618,6 +624,8 @@ private struct RootView: View {
         control: .toggle(
           liveEnabled: model.liveEnabled(.downloadQuarantine),
           desiredEnabled: model.displayedDesired(.downloadQuarantine),
+          switchEnabled: model.displayedDesired(.downloadQuarantine),
+          liveStatusLabel: nil,
           recommendationTone: .cautionaryOff,
           busy: model.busyKeys.contains(.downloadQuarantine),
           modeTitle: nil,
@@ -640,6 +648,8 @@ private struct RootView: View {
         control: .toggle(
           liveEnabled: model.liveEnabled(.backgroundSecurityUpdates),
           desiredEnabled: model.displayedDesired(.backgroundSecurityUpdates),
+          switchEnabled: model.displayedDesired(.backgroundSecurityUpdates),
+          liveStatusLabel: nil,
           recommendationTone: .cautionaryOff,
           busy: model.busyKeys.contains(.backgroundSecurityUpdates),
           modeTitle: nil,
@@ -942,6 +952,8 @@ private struct FeatureTableRowData: Identifiable {
     case toggle(
       liveEnabled: Bool,
       desiredEnabled: Bool,
+      switchEnabled: Bool,
+      liveStatusLabel: String?,
       recommendationTone: RecommendationTone,
       busy: Bool,
       modeTitle: String?,
@@ -1105,7 +1117,7 @@ private struct FeatureControlCell: View {
     switch control {
     case let .state(label):
       StatusPill(text: label)
-    case let .toggle(liveEnabled, desiredEnabled, recommendationTone, busy, modeTitle, modeLabel, onApply, onToggle):
+    case let .toggle(liveEnabled, desiredEnabled, switchEnabled, liveStatusLabel, recommendationTone, busy, modeTitle, modeLabel, onApply, onToggle):
       VStack(alignment: .trailing, spacing: 6) {
         if let modeTitle, let modeLabel, !modeLabel.isEmpty {
           VStack(alignment: .trailing, spacing: 4) {
@@ -1117,18 +1129,20 @@ private struct FeatureControlCell: View {
         }
         HStack(spacing: 8) {
           StatusPill(
-            text: desiredEnabled ? "On" : "Off",
+            text: liveStatusLabel ?? (desiredEnabled ? "On" : "Off"),
             style: styleForDesiredState(enabled: desiredEnabled, tone: recommendationTone)
           )
-          if liveEnabled != desiredEnabled {
+          if liveEnabled != desiredEnabled && liveStatusLabel == nil {
             StatusPill(text: "Live \(liveEnabled ? "On" : "Off")")
+          }
+          if liveEnabled != desiredEnabled {
             Button("Apply") {
               onApply()
             }
             .controlSize(.small)
             .disabled(busy)
           }
-          Toggle("", isOn: Binding(get: { desiredEnabled }, set: onToggle))
+          Toggle("", isOn: Binding(get: { switchEnabled }, set: onToggle))
             .labelsHidden()
             .disabled(busy)
             .toggleStyle(.switch)

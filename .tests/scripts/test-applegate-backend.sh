@@ -24,13 +24,17 @@ export APPLEGATE_GUARDIAN_PLIST="$tmpdir/com.applegate.guardian.plist"
 export APPLEGATE_GUARDIAN_SCRIPT="$tmpdir/applegate-guardian.sh"
 export APPLEGATE_TEST_KEXT_STATUS="Kernel Extension User Consent: ENABLED"
 export APPLEGATE_TEST_QUARANTINE_CURRENT=1
+export APPLEGATE_TEST_SPCTL_STATUS="assessments disabled"
 export APPLEGATE_TEST_GUARDIAN_LOADED=0
 export APPLEGATE_TEST_APPLY_LOCAL_LOG="$tmpdir/apply-local.log"
 
 status_json=$(sh "$project_dir/scripts/applegate-backend.sh" status-json)
-printf '%s\n' "$status_json" | grep '"gatekeeper_assessments":{"desired":true,"enabled":false,"recommended_on":false,"mutable":true,"mode_label":"Anywhere"}'
+printf '%s\n' "$status_json" | grep '"gatekeeper_assessments":{"desired":true,"enabled":false,"recommended_on":false,"mutable":true,"mode_label":"Anywhere","status_label":"Off","assessment_enabled":false,"install_source_restricted":false}'
 printf '%s\n' "$status_json" | grep '"guardian":{"installed":false,"loaded":false,"current":false,"stale":false,"status_label":"Missing"}'
 printf '%s\n' "$status_json" | grep '"background_security_updates":{"desired":true,"enabled":true,"recommended_on":true,"mutable":true,"restriction":"Admin setting. AppleGate can change and guard this here.","status_label":"On"}'
+
+status_json=$(APPLEGATE_TEST_SPCTL_STATUS="assessments enabled" APPLEGATE_TEST_GATEKEEPER_POLICY=0 sh "$project_dir/scripts/applegate-backend.sh" status-json)
+printf '%s\n' "$status_json" | grep '"gatekeeper_assessments":{"desired":true,"enabled":true,"recommended_on":false,"mutable":true,"mode_label":"Anywhere","status_label":"Partially On","assessment_enabled":true,"install_source_restricted":false}'
 
 cat > "$APPLEGATE_GUARDIAN_SCRIPT" <<'EOF'
 #!/bin/sh

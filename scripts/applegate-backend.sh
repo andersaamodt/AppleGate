@@ -110,7 +110,7 @@ path_exists_bool() {
   fi
 }
 
-gatekeeper_current() {
+gatekeeper_assessment_current() {
   if [ -n "${APPLEGATE_TEST_SPCTL_STATUS:-}" ]; then
     output=$APPLEGATE_TEST_SPCTL_STATUS
     case $output in
@@ -120,13 +120,6 @@ gatekeeper_current() {
     esac
     return 0
   fi
-  if [ -f "$systempolicy_prefs" ]; then
-    prefs_enabled=$(plutil -extract enabled raw -o - "$systempolicy_prefs" 2>/dev/null || true)
-    case $prefs_enabled in
-      yes|true|1) printf '1\n'; return 0 ;;
-      no|false|0) printf '0\n'; return 0 ;;
-    esac
-  fi
   output=$("$spctl_cmd" --status 2>/dev/null || true)
   case $output in
     *enabled*) printf '1\n' ;;
@@ -135,12 +128,49 @@ gatekeeper_current() {
   esac
 }
 
+gatekeeper_policy_current() {
+  if [ -n "${APPLEGATE_TEST_GATEKEEPER_POLICY:-}" ]; then
+    bool_value "$APPLEGATE_TEST_GATEKEEPER_POLICY"
+    return 0
+  fi
+  if [ -f "$systempolicy_prefs" ]; then
+    prefs_enabled=$(plutil -extract enabled raw -o - "$systempolicy_prefs" 2>/dev/null || true)
+    case $prefs_enabled in
+      yes|true|1) printf '1\n'; return 0 ;;
+      no|false|0) printf '0\n'; return 0 ;;
+    esac
+  fi
+  printf '1\n'
+}
+
+gatekeeper_current() {
+  assessment=$1
+  policy=$2
+  if [ "$assessment" = 0 ] && [ "$policy" = 0 ]; then
+    printf '0\n'
+  else
+    printf '1\n'
+  fi
+}
+
 gatekeeper_dropdown_label() {
-  enabled=$1
-  if [ "$enabled" = 1 ]; then
+  policy=$1
+  if [ "$policy" = 1 ]; then
     printf '%s\n' "App Store & Known Developers"
   else
     printf '%s\n' "Anywhere"
+  fi
+}
+
+gatekeeper_status_label() {
+  assessment=$1
+  policy=$2
+  if [ "$assessment" = 0 ] && [ "$policy" = 0 ]; then
+    printf '%s\n' 'Off'
+  elif [ "$assessment" = 1 ] && [ "$policy" = 1 ]; then
+    printf '%s\n' 'On'
+  else
+    printf '%s\n' 'Partially On'
   fi
 }
 
@@ -262,7 +292,9 @@ guardian_status_label() {
 }
 
 status_json() {
-  gatekeeper_now=$(gatekeeper_current)
+  gatekeeper_assessment_now=$(gatekeeper_assessment_current)
+  gatekeeper_policy_now=$(gatekeeper_policy_current)
+  gatekeeper_now=$(gatekeeper_current "$gatekeeper_assessment_now" "$gatekeeper_policy_now")
   quarantine_now=$(quarantine_current)
   kext_now=$(kext_consent_current)
   sip_now=$(sip_current)
@@ -285,7 +317,8 @@ status_json() {
     stale=1
   fi
   guardian_label_text=$(guardian_status_label "$installed" "$loaded" "$current")
-  gatekeeper_label=$(gatekeeper_dropdown_label "$gatekeeper_now")
+  gatekeeper_label=$(gatekeeper_dropdown_label "$gatekeeper_policy_now")
+  gatekeeper_status=$(gatekeeper_status_label "$gatekeeper_assessment_now" "$gatekeeper_policy_now")
 
   printf '{'
   printf '"success":true,'
@@ -297,10 +330,13 @@ status_json() {
     "$( [ "$current" = 1 ] && printf true || printf false )" \
     "$( [ "$stale" = 1 ] && printf true || printf false )" \
     "$(json_string "$guardian_label_text")"
-  printf '"gatekeeper_assessments":{"desired":%s,"enabled":%s,"recommended_on":false,"mutable":true,"mode_label":%s},' \
+  printf '"gatekeeper_assessments":{"desired":%s,"enabled":%s,"recommended_on":false,"mutable":true,"mode_label":%s,"status_label":%s,"assessment_enabled":%s,"install_source_restricted":%s},' \
     "$( [ "$gatekeeper_desired" = 1 ] && printf true || printf false )" \
     "$( [ "$gatekeeper_now" = 1 ] && printf true || printf false )" \
-    "$(json_string "$gatekeeper_label")"
+    "$(json_string "$gatekeeper_label")" \
+    "$(json_string "$gatekeeper_status")" \
+    "$( [ "$gatekeeper_assessment_now" = 1 ] && printf true || printf false )" \
+    "$( [ "$gatekeeper_policy_now" = 1 ] && printf true || printf false )"
   printf '"download_quarantine":{"desired":%s,"enabled":%s,"recommended_on":false,"mutable":true},' \
     "$( [ "$quarantine_desired" = 1 ] && printf true || printf false )" \
     "$( [ "$quarantine_now" = 1 ] && printf true || printf false )"
