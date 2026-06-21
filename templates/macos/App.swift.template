@@ -223,6 +223,12 @@ final class AppModel: ObservableObject {
     }
   }
 
+  func reapplyDesired(_ key: ProtectionKey) {
+    Task {
+      await applyToggle(key, enabled: displayedDesired(key))
+    }
+  }
+
   func displayedDesired(_ key: ProtectionKey) -> Bool {
     if let override = toggleOverrides[key] {
       return override
@@ -255,11 +261,11 @@ final class AppModel: ObservableObject {
       case .downloadQuarantine:
         _ = try await runBundledScript(named: "applegate-backend", args: ["set-desired", key.rawValue, enabled ? "true" : "false"])
         _ = try await runBundledScript(named: "applegate-backend", args: ["apply-local", key.rawValue, enabled ? "true" : "false"])
-        if status?.guardian.installed == false {
+        if status?.guardian.current != true {
           try await runPrivilegedGuardian(action: .install)
         }
       case .gatekeeperAssessments, .backgroundSecurityUpdates:
-        let action: GuardianAction = (status?.guardian.installed == true)
+        let action: GuardianAction = (status?.guardian.current == true)
           ? .applyOne(key: key, enabled: enabled)
           : .installAndApplyOne(key: key, enabled: enabled)
         try await runPrivilegedGuardian(action: action)
@@ -594,6 +600,7 @@ private struct RootView: View {
           busy: model.busyKeys.contains(.gatekeeperAssessments),
           modeTitle: "Install apps from:",
           modeLabel: status.gatekeeperAssessments.modeLabel,
+          onApply: { model.reapplyDesired(.gatekeeperAssessments) },
           onToggle: { model.handleToggle(.gatekeeperAssessments, enabled: $0) }
         )
       ),
@@ -615,6 +622,7 @@ private struct RootView: View {
           busy: model.busyKeys.contains(.downloadQuarantine),
           modeTitle: nil,
           modeLabel: nil,
+          onApply: { model.reapplyDesired(.downloadQuarantine) },
           onToggle: { model.handleToggle(.downloadQuarantine, enabled: $0) }
         )
       ),
@@ -636,6 +644,7 @@ private struct RootView: View {
           busy: model.busyKeys.contains(.backgroundSecurityUpdates),
           modeTitle: nil,
           modeLabel: nil,
+          onApply: { model.reapplyDesired(.backgroundSecurityUpdates) },
           onToggle: { model.handleToggle(.backgroundSecurityUpdates, enabled: $0) }
         )
       ),
@@ -937,6 +946,7 @@ private struct FeatureTableRowData: Identifiable {
       busy: Bool,
       modeTitle: String?,
       modeLabel: String?,
+      onApply: () -> Void,
       onToggle: (Bool) -> Void
     )
     case state(label: String)
@@ -1095,7 +1105,7 @@ private struct FeatureControlCell: View {
     switch control {
     case let .state(label):
       StatusPill(text: label)
-    case let .toggle(liveEnabled, desiredEnabled, recommendationTone, busy, modeTitle, modeLabel, onToggle):
+    case let .toggle(liveEnabled, desiredEnabled, recommendationTone, busy, modeTitle, modeLabel, onApply, onToggle):
       VStack(alignment: .trailing, spacing: 6) {
         if let modeTitle, let modeLabel, !modeLabel.isEmpty {
           VStack(alignment: .trailing, spacing: 4) {
@@ -1112,6 +1122,11 @@ private struct FeatureControlCell: View {
           )
           if liveEnabled != desiredEnabled {
             StatusPill(text: "Live \(liveEnabled ? "On" : "Off")")
+            Button("Apply") {
+              onApply()
+            }
+            .controlSize(.small)
+            .disabled(busy)
           }
           Toggle("", isOn: Binding(get: { desiredEnabled }, set: onToggle))
             .labelsHidden()

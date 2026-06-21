@@ -115,6 +115,15 @@ plist_bool() {
   esac
 }
 
+spctl_status_bool() {
+  output=$("$spctl_cmd" --status 2>/dev/null || true)
+  case $output in
+    *enabled*) printf '1\n' ;;
+    *disabled*) printf '0\n' ;;
+    *) return 1 ;;
+  esac
+}
+
 defaults_bool_for_user() {
   target_user=$1
   target_home=$2
@@ -263,6 +272,66 @@ set_systempolicy_enabled() {
     || "$plistbuddy_cmd" -c "Add :enabled string $enabled" "$systempolicy_prefs" >/dev/null 2>&1
 }
 
+refresh_systempolicy_daemon() {
+  if [ "${APPLEGATE_TEST_SKIP_KILLALL:-0}" = 1 ]; then
+    return 0
+  fi
+  /usr/bin/killall syspolicyd >/dev/null 2>&1 || true
+}
+
+verify_systempolicy_enabled() {
+  desired=$1
+  if [ "${APPLEGATE_TEST_SKIP_SYSTEMPOLICY_PREFS:-0}" = 1 ]; then
+    return 0
+  fi
+  actual=$(plist_bool "$systempolicy_prefs" enabled 2>/dev/null || printf 'unknown\n')
+  [ "$actual" = "$desired" ]
+}
+
+apply_gatekeeper_pref() {
+  desired=$1
+
+  if [ "$desired" = 1 ]; then
+    record_test_command "spctl --global-enable"
+    if [ "${APPLEGATE_TEST_SKIP_SPCTL:-0}" != 1 ]; then
+      if "$spctl_cmd" --global-enable >/dev/null 2>&1; then
+        clear_backoff_failure gatekeeper
+      else
+        record_backoff_failure gatekeeper
+        log_line "failed gatekeeper enable spctl step"
+      fi
+    fi
+    set_systempolicy_enabled yes || {
+      log_line "failed system policy prefs enable"
+      return 1
+    }
+    refresh_systempolicy_daemon
+    verify_systempolicy_enabled 1 || {
+      log_line "system policy prefs did not stay enabled"
+      return 1
+    }
+  else
+    record_test_command "spctl --global-disable"
+    if [ "${APPLEGATE_TEST_SKIP_SPCTL:-0}" != 1 ]; then
+      if "$spctl_cmd" --global-disable >/dev/null 2>&1; then
+        clear_backoff_failure gatekeeper
+      else
+        record_backoff_failure gatekeeper
+        log_line "failed gatekeeper disable spctl step"
+      fi
+    fi
+    set_systempolicy_enabled no || {
+      log_line "failed system policy prefs disable"
+      return 1
+    }
+    refresh_systempolicy_daemon
+    verify_systempolicy_enabled 0 || {
+      log_line "system policy prefs did not stay disabled"
+      return 1
+    }
+  fi
+}
+
 apply_desired_state() {
   target_user=$1
   target_uid=$2
@@ -274,32 +343,15 @@ apply_desired_state() {
   quarantine_desired=$(resolved_desired_bool "$desired_file" download_quarantine "$override_key" "$override_enabled" 1)
   config_data_desired=$(resolved_desired_bool "$desired_file" background_security_updates "$override_key" "$override_enabled" 1)
 
-  gatekeeper_current=$(plist_bool "$systempolicy_prefs" enabled 2>/dev/null || printf 'unknown\n')
+  gatekeeper_current=$(plist_bool "$systempolicy_prefs" enabled 2>/dev/null || spctl_status_bool 2>/dev/null || printf 'unknown\n')
   if [ "$gatekeeper_current" != "$gatekeeper_desired" ]; then
     if [ "$action" = "--tick" ]; then
       log_line "skipped gatekeeper apply during periodic tick user=$target_user uid=$target_uid desired=$gatekeeper_desired current=$gatekeeper_current"
-    elif [ "$gatekeeper_desired" = 1 ]; then
-      record_test_command "spctl --global-enable"
-      if [ "${APPLEGATE_TEST_SKIP_SPCTL:-0}" != 1 ]; then
-        if "$spctl_cmd" --global-enable >/dev/null 2>&1; then
-          clear_backoff_failure gatekeeper
-        else
-          record_backoff_failure gatekeeper
-          log_line "failed gatekeeper enable for user=$target_user uid=$target_uid"
-        fi
-      fi
-      set_systempolicy_enabled yes || log_line "failed system policy prefs enable for user=$target_user uid=$target_uid"
     else
-      record_test_command "spctl --global-disable"
-      if [ "${APPLEGATE_TEST_SKIP_SPCTL:-0}" != 1 ]; then
-        if "$spctl_cmd" --global-disable >/dev/null 2>&1; then
-          clear_backoff_failure gatekeeper
-        else
-          record_backoff_failure gatekeeper
-          log_line "failed gatekeeper disable for user=$target_user uid=$target_uid"
-        fi
-      fi
-      set_systempolicy_enabled no || log_line "failed system policy prefs disable for user=$target_user uid=$target_uid"
+      apply_gatekeeper_pref "$gatekeeper_desired" || {
+        log_line "failed gatekeeper apply for user=$target_user uid=$target_uid desired=$gatekeeper_desired"
+        return 1
+      }
     fi
   fi
 
